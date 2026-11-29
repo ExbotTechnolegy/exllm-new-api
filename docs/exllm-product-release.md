@@ -18,7 +18,7 @@ The maintainer runs **EXLLM production release** from Actions on `exllm-dev`. Ch
 
 Actions streams the selected image over restricted SSH. The receiver loads it and checks the revision and version labels. It copies `/exllm-site` from a temporary container without starting it, then carries forward existing docs and other independent assets. It switches the `new-api` image and static pointer, checks the version at `/api/status`, and compares the homepage response with the staged file.
 
-After a healthy deploy, the former current release becomes the single rollback slot. The receiver removes the displaced backup only if it was installed by this receiver and neither retained release nor another container uses it. Older baselines and resources with uncertain ownership are kept. If activation fails, the receiver restores the old image and static pointer and keeps the original rollback slot. For an interrupted release, dispatch `rollback` to finish restoring the last confirmed release.
+After a healthy deploy, the former current release becomes the single rollback slot. If activation fails, the receiver restores the old image and static pointer and keeps the original rollback slot. For an interrupted release, dispatch `rollback` to finish restoring the last confirmed release. Old files and image tags can be cleaned up separately when needed.
 
 Use this workflow for versions that can start and roll back against the existing database schema. PostgreSQL 16, Redis, payment bridge, Nginx and their volumes are managed independently. An image rollback does not undo application schema changes or customer writes. After a successful release, check the public domain from outside the host as well.
 
@@ -52,7 +52,7 @@ Use this workflow for versions that can start and roll back against the existing
    exai-release ALL=(root) NOPASSWD: /usr/local/libexec/exai-release/release-ssh-entry.sh rollback, /usr/local/libexec/exai-release/release-ssh-entry.sh deploy *
    ```
 
-4. For a new receiver, run `sudo /usr/local/libexec/exai-release/release-ssh-entry.sh bootstrap <running-image-commit-sha>` once. This checks and records the currently healthy image and static directory as the first rollback target. The SHA must match the image revision label or the full commit in its local tag. Keep other release paths from switching `current` or the application image after this handoff.
+4. For a new receiver, [record the existing healthy release](#record-the-initial-release) before enabling SSH deployments. Keep other release paths from switching `current` or the application image after this handoff.
 5. Add the three secrets to the **environment**, using values supplied by the maintainer. Verify the host fingerprint on the host or through the provider console before supplying it. The runner connects to the standard SSH port.
 
    | Secret | Value |
@@ -64,3 +64,26 @@ Use this workflow for versions that can start and roll back against the existing
    Check that a remote command other than `deploy <sha>` or `rollback` is rejected before the first production dispatch.
 
 For an existing receiver, wait for any active release to finish. Switch the workflow and receiver together, then wait for a successful build to produce an `exllm-deploy-<commit>` image before dispatching deploy. The previous receiver expects the older package format. Install the new shell script at the same forced-command path and replace the sudoers rule with the rule above using `visudo`. Remove the old receiver's sudoers rule and command-specific PATH entry, then retire its executor. Keep the existing SSH key, configuration and `state.json`. The existing release record already provides the rollback baseline.
+
+## Record the initial release
+
+For a fresh setup, hold the site's release lock while recording the baseline. Get the running container with the configured project's `docker compose ps -q new-api`. Run `docker inspect --format '{{.Config.Image}} {{.Image}}' <container>` for the configured image reference and immutable image ID. Confirm the full build commit matches the image revision label or full local tag. Confirm `/api/status` succeeds and reports the recorded version, and that the origin homepage matches `landing/public.html` under `current`.
+
+Create root-only `state.json` in the configured state directory with the following shape. Set `site` to the directory name that `current` points to directly under `releases/`. For an existing installation, preserve its record.
+
+```json
+{
+  "current": {
+    "commit": "<full commit>",
+    "image": "<configured image reference>",
+    "image_id": "<immutable sha256 image ID>",
+    "version": "<healthy API version>",
+    "site": "<release directory name>"
+  },
+  "previous": null
+}
+```
+
+## Clean up retired releases
+
+Hold the site's release lock and resolve any pending operation before cleanup. Protect the image references, IDs and directories in both `current` and `previous` and the target of the public `current` symlink. For a specific retired image and directory, confirm their release origin and inspect running and stopped containers for image or mount references. Check for static symlinks that point into the retired directory. Skip old baselines and anything with unresolved ownership or references. Remove only the verified retired tag with `docker image rm --no-prune <tag>` and its exact directory under `releases/`.
