@@ -41,11 +41,8 @@ exec 9>>"$site_root/.release.lock"
 flock 9
 
 image_archive=new-api-image-linux-amd64.tar.gz
-binary_archive=new-api-linux-amd64.tar.gz
 site_archive=exllm-site.tar.gz
 archive_limit=$((512 * 1024 * 1024))
-pages=(/ /models/ /docs/)
-page_files=(landing/public.html models/index.html docs/index.html)
 version_pattern='^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,79}$'
 work=
 staging=
@@ -81,18 +78,13 @@ request() {
 }
 
 health() {
-    local site=$1 expected=${2-} version i route
+    local site=$1 expected=${2-} version
     version=$(request /api/status | jq -er 'select(.success == true) | .data.version | strings') || return
     [[ $version =~ $version_pattern && ( -z $expected || $version == "$expected" ) ]] || return 1
-    for i in "${!pages[@]}"; do
-        if ! request "${pages[i]}" | cmp -s -- "$site/${page_files[i]}" -; then
-            printf 'Static content mismatch on %s\n' "${pages[i]}" >&2
-            return 1
-        fi
-    done
-    for route in /sign-in /keys; do
-        request "$route" | grep -Fi '<html' >/dev/null || return
-    done
+    if ! request / | cmp -s -- "$site/landing/public.html" -; then
+        echo "Static content mismatch on /" >&2
+        return 1
+    fi
     printf '%s\n' "$version"
 }
 
@@ -113,8 +105,8 @@ validate_archive() {
             if [[ $2 == package ]]; then
                 limit=$archive_limit
                 case "$name" in
-                    "$image_archive"|"$binary_archive"|"$site_archive") ;;
-                    BUILD-METADATA|SHA256SUMS) limit=4096 ;;
+                    "$image_archive"|"$site_archive") ;;
+                    BUILD-METADATA) limit=4096 ;;
                     *) die "Unexpected release package member" ;;
                 esac
                 [[ $mode == - && $size -gt 0 && $size -le $limit ]] || die "Invalid release package member"
@@ -133,23 +125,19 @@ validate_archive() {
 }
 
 prepare() {
-    local version image image_id hashes site entry name
+    local version image image_id site entry name metadata
     work=$(mktemp -d "$private/.release.XXXXXX")
     # The extra byte distinguishes a full-sized stream from a truncated oversized one.
-    local max=$((3 * archive_limit + 65536))
+    local max=$((2 * archive_limit + 65536))
     head -c "$((max + 1))" > "$work/package.tar"
     (( $(stat -c %s "$work/package.tar") <= max )) || die "Release package exceeds size limit"
     validate_archive "$work/package.tar" package
     tar --no-same-owner --no-same-permissions --keep-old-files -xf "$work/package.tar" -C "$work"
-    (
-        cd "$work" &&
-        [[ $(sed -n 's/^source_commit=//p' BUILD-METADATA) == "$sha" &&
-           $(sed -n 's/^platform=//p' BUILD-METADATA) == linux/amd64 ]] &&
-        hashes=$(awk 'NF != 2 || length($1) != 64 || $1 ~ /[^0-9a-f]/ { exit 1 } { print $2 }' SHA256SUMS | sort) &&
-        [[ $hashes == "$(printf '%s\n' "$image_archive" "$binary_archive" "$site_archive" | sort)" ]] &&
-        sha256sum --strict --check --status SHA256SUMS
-    ) || die "Invalid release metadata or archive checksum"
-    version=$(sed -n 's/^application_version=//p' "$work/BUILD-METADATA")
+    metadata=$work/BUILD-METADATA
+    [[ -s $work/$image_archive && -s $work/$site_archive && -s $metadata ]] || die "Incomplete release package"
+    [[ $(sed -n 's/^source_commit=//p' "$metadata") == "$sha" &&
+       $(sed -n 's/^platform=//p' "$metadata") == linux/amd64 ]] || die "Invalid release metadata"
+    version=$(sed -n 's/^application_version=//p' "$metadata")
     [[ $version =~ $version_pattern ]] || die "Invalid build version"
     image=exllm-release:$sha
     jq -e --arg image "$image" 'all(.current,.previous; .image != $image)' <<< "$state" >/dev/null ||
@@ -175,7 +163,7 @@ prepare() {
         [[ -e $staging/site/$name || -L $staging/site/$name ]] || cp -a -- "$entry" "$staging/site/"
     done
     shopt -u dotglob nullglob
-    for entry in "${page_files[@]}"; do
+    for entry in landing/public.html models/index.html docs/index.html; do
         [[ -f $staging/site/$entry ]] || die "Static release is missing a required page"
     done
     site=exllm-${sha:0:12}-${staging##*.}

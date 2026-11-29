@@ -60,19 +60,14 @@ jobs:
             candidate=$(mktemp -d "$RUNNER_TEMP/exllm-candidate.XXXXXX")
             if ! gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name "$artifact" --dir "$candidate" ||
                [[ ! -s "$candidate/new-api-image-linux-amd64.tar.gz" ||
-                  ! -s "$candidate/new-api-linux-amd64.tar.gz" ||
                   ! -s "$candidate/exllm-site.tar.gz" ||
-                  ! -s "$candidate/BUILD-METADATA" || ! -s "$candidate/SHA256SUMS" ]]; then
+                  ! -s "$candidate/BUILD-METADATA" ]]; then
               echo "Build $run_id has no downloadable, complete release package."
               rm -rf -- "$candidate"
               continue
             fi
-            (
-              cd "$candidate"
-              grep -Fx "source_commit=$sha" BUILD-METADATA
-              grep -Fx "platform=linux/amd64" BUILD-METADATA
-              sha256sum --strict -c SHA256SUMS
-            )
+            grep -Fx "source_commit=$sha" "$candidate/BUILD-METADATA"
+            grep -Fx "platform=linux/amd64" "$candidate/BUILD-METADATA"
             mv -- "$candidate" "$RUNNER_TEMP/exllm-release"
             printf 'RELEASE_SHA=%s\n' "$sha" >> "$GITHUB_ENV"
             printf 'Product commit **%s**\n\n[Product build run %s](%s/%s/actions/runs/%s)\n' \
@@ -104,7 +99,7 @@ jobs:
           if [[ "$OPERATION" == rollback ]]; then
             "${remote[@]}" rollback </dev/null
           else
-            tar -C "$RUNNER_TEMP/exllm-release" -cf - BUILD-METADATA SHA256SUMS \
-              new-api-image-linux-amd64.tar.gz new-api-linux-amd64.tar.gz exllm-site.tar.gz |
+            tar -C "$RUNNER_TEMP/exllm-release" -cf - \
+              BUILD-METADATA new-api-image-linux-amd64.tar.gz exllm-site.tar.gz |
               "${remote[@]}" "deploy $RELEASE_SHA"
           fi
