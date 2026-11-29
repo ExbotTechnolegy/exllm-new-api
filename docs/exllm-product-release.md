@@ -5,7 +5,7 @@ Pushing a commit to `exllm-dev` starts **EXLLM product build** in GitHub Actions
 | File | Contents |
 | --- | --- |
 | `new-api-linux-amd64.tar.gz` | Executable `new-api`, embedded console, and license files |
-| `new-api-image-linux-amd64.tar.gz` | Docker image containing the same executable, labeled with the full Git commit and application version |
+| `new-api-image-linux-amd64.tar.gz` | Docker image containing the same executable and the product site, labeled with the full Git commit and application version |
 | `exllm-site.tar.gz` | The tracked `exllm-site/` directory, including the home page, model market, and branding assets |
 | `BUILD-METADATA` | Git commit, application version, and target platform |
 | `SHA256SUMS` | Archive checksums |
@@ -14,16 +14,18 @@ Verify the downloaded files with `sha256sum -c SHA256SUMS` on Linux. Check that 
 
 ## Release and rollback
 
-The maintainer runs **EXLLM production release** from Actions on `exllm-dev`. Choose `deploy` to use the latest successful product build with a complete, available release package. The run summary links to the selected build and shows its commit. If no build is available, the workflow stops before connecting to production. Choose `rollback` to restore the previous image and static release together. Both operations use the same GitHub concurrency group and the host site's release lock.
+The maintainer runs **EXLLM production release** from Actions on `exllm-dev`. Choose `deploy` to use the latest successful product build with an available `exllm-deploy-<commit>` image artifact. The run summary links to that build and shows its commit. If no eligible image is available, the workflow stops before connecting to production. Choose `rollback` to restore the previous image and static release together. Both operations use the same GitHub concurrency group and the host site's release lock.
 
-Actions downloads the selected GitHub build artifact and sends the Docker image, static archive and build metadata over the restricted SSH connection. The receiver checks the commit and image version, loads the image, and stages a static directory beside the current release. Existing docs and other assets carry forward when the package omits them. It replaces only the `new-api` Compose service's image setting and atomically swaps the site pointer. It checks the origin version at `/api/status` and compares the homepage response with the staged file. If activation fails, it restores and verifies both previous pointers and the Actions run fails. If a release is interrupted, dispatch `rollback` to restore the last confirmed release. Keep the recorded current and previous site directories and Docker images available.
+Actions streams the selected image over restricted SSH. The receiver loads it and checks the revision and version labels. It copies `/exllm-site` from a temporary container without starting it, then carries forward existing docs and other independent assets. It switches the `new-api` image and static pointer, checks the version at `/api/status`, and compares the homepage response with the staged file.
+
+After a healthy deploy, the former current release becomes the single rollback slot. The receiver removes the displaced backup only if it was installed by this receiver and neither retained release nor another container uses it. Older baselines and resources with uncertain ownership are kept. If activation fails, the receiver restores the old image and static pointer and keeps the original rollback slot. For an interrupted release, dispatch `rollback` to finish restoring the last confirmed release.
 
 Use this workflow for versions that can start and roll back against the existing database schema. PostgreSQL 16, Redis, payment bridge, Nginx and their volumes are managed independently. An image rollback does not undo application schema changes or customer writes. After a successful release, check the public domain from outside the host as well.
 
 ## One-time maintenance setup
 
 1. In the repository's Actions environments, use `exllm-production` with a deployment branch rule for `exllm-dev` and no required reviewers. Set environment variable `EXAI_RELEASE_MAINTAINER` to the maintainer's GitHub login. Protect write access to the product branch and its workflows. [GitHub environment settings](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
-2. As the host administrator, install [release-ssh-entry.sh](../deploy/postgres/release-ssh-entry.sh) in the root-owned `/usr/local/libexec/exai-release/` directory, with mode `0755`. The host needs Bash 4.4+, jq 1.6+, GNU tar and coreutils, flock, curl, and current Docker Compose v2. Create a private root-owned state directory. Put that path and the **existing** production Compose and static settings in root-only `/etc/exai-release.json`. Use the following keys, replacing all sample values.
+2. As the host administrator, install [release-ssh-entry.sh](../deploy/postgres/release-ssh-entry.sh) in the root-owned `/usr/local/libexec/exai-release/` directory, with mode `0755`. The host needs Bash 4.4+, jq 1.6+, GNU coreutils, flock, curl, and current Docker Compose v2. Create a private root-owned state directory. Put that path and the **existing** production Compose and static settings in root-only `/etc/exai-release.json`. Use the following keys, replacing all sample values.
 
    ```json
    {
@@ -61,4 +63,4 @@ Use this workflow for versions that can start and roll back against the existing
 
    Check that a remote command other than `deploy <sha>` or `rollback` is rejected before the first production dispatch.
 
-For an existing receiver, wait for any active release to finish. Switch the workflow and receiver together before dispatching the next deploy. The previous receiver expects the older package format. Install the new shell script at the same forced-command path and replace the sudoers rule with the rule above using `visudo`. Remove the old receiver's sudoers rule and command-specific PATH entry, then retire its executor. Keep the existing SSH key, configuration and `state.json`. The existing release record already provides the rollback baseline.
+For an existing receiver, wait for any active release to finish. Switch the workflow and receiver together, then wait for a successful build to produce an `exllm-deploy-<commit>` image before dispatching deploy. The previous receiver expects the older package format. Install the new shell script at the same forced-command path and replace the sudoers rule with the rule above using `visudo`. Remove the old receiver's sudoers rule and command-specific PATH entry, then retire its executor. Keep the existing SSH key, configuration and `state.json`. The existing release record already provides the rollback baseline.

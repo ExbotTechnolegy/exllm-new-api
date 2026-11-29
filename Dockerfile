@@ -41,6 +41,7 @@ ENTRYPOINT ["/new-api"]
 
 FROM runtime AS product-artifact
 COPY --from=product_binary /new-api /new-api
+COPY exllm-site/ /exllm-site/
 
 FROM runtime AS application
 COPY --from=builder2 /build/new-api /

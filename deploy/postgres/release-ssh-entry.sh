@@ -2,7 +2,6 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
-unset TAR_OPTIONS
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 receiver=/usr/local/libexec/exai-release/release-ssh-entry.sh
@@ -40,13 +39,10 @@ state_path=$private/state.json
 exec 9>>"$site_root/.release.lock"
 flock 9
 
-image_archive=new-api-image-linux-amd64.tar.gz
-site_archive=exllm-site.tar.gz
-archive_limit=$((512 * 1024 * 1024))
 version_pattern='^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,79}$'
-work=
+copy_container=
 staging=
-trap '[[ -z $staging ]] || rm -r -- "$staging"; [[ -z $work ]] || rm -r -- "$work"' EXIT
+trap '[[ -z $copy_container ]] || docker rm "$copy_container" >/dev/null; [[ -z $staging ]] || rm -r -- "$staging"' EXIT
 
 write_file() {
     local path=$1 tmp
@@ -88,92 +84,87 @@ health() {
     printf '%s\n' "$version"
 }
 
-# Inspect GNU tar's escaped listing before extracting into an empty directory.
-validate_archive() {
-    local mode size name root limit total=0
-    local -A seen=()
-    local listing='^([^[:space:]]+)[[:space:]]+[^[:space:]]+[[:space:]]+([0-9]+)[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]](.*)$'
-    tar --numeric-owner --quoting-style=escape -tvf "$1" |
-        while IFS= read -r line || [[ -n $line ]]; do
-            [[ $line =~ $listing ]] || die "Invalid tar entry"
-            mode=${BASH_REMATCH[1]:0:1} size=${BASH_REMATCH[2]} name=${BASH_REMATCH[3]}
-            name=${name%/}
-            [[ /$name/ != */../* && /$name/ != */./* && $name != /* && $name != *//* ]] ||
-                die "Unsafe tar member path"
-            [[ -n $name && -z ${seen["$name"]+x} && ${#size} -le 9 ]] || die "Invalid tar entry"
-            seen["$name"]=1
-            if [[ $2 == package ]]; then
-                limit=$archive_limit
-                case "$name" in
-                    "$image_archive"|"$site_archive") ;;
-                    BUILD-METADATA) limit=4096 ;;
-                    *) die "Unexpected release package member" ;;
-                esac
-                [[ $mode == - && $size -gt 0 && $size -le $limit ]] || die "Invalid release package member"
-            else
-                [[ $mode == d || $mode == - ]] || die "Static archive must contain only files and directories"
-                if [[ $name == exllm-site && $mode == d ]]; then continue; fi
-                [[ $name == exllm-site/* ]] || die "Unexpected static archive path"
-                root=${name#exllm-site/}; root=${root%%/*}
-                case "$root" in landing|models|docs|logo.svg|favicon.ico|exbot-auth-v3.css) ;;
-                    *) die "Unexpected static archive path" ;;
-                esac
-                total=$((total + size))
-                (( total <= archive_limit && ${#seen[@]} <= 30000 )) || die "Static archive exceeds size limit"
-            fi
-        done
-}
-
 prepare() {
-    local version image image_id site entry name metadata
-    work=$(mktemp -d "$private/.release.XXXXXX")
-    # The extra byte distinguishes a full-sized stream from a truncated oversized one.
-    local max=$((2 * archive_limit + 65536))
-    head -c "$((max + 1))" > "$work/package.tar"
-    (( $(stat -c %s "$work/package.tar") <= max )) || die "Release package exceeds size limit"
-    validate_archive "$work/package.tar" package
-    tar --no-same-owner --no-same-permissions --keep-old-files -xf "$work/package.tar" -C "$work"
-    metadata=$work/BUILD-METADATA
-    [[ -s $work/$image_archive && -s $work/$site_archive && -s $metadata ]] || die "Incomplete release package"
-    [[ $(sed -n 's/^source_commit=//p' "$metadata") == "$sha" &&
-       $(sed -n 's/^platform=//p' "$metadata") == linux/amd64 ]] || die "Invalid release metadata"
-    version=$(sed -n 's/^application_version=//p' "$metadata")
-    [[ $version =~ $version_pattern ]] || die "Invalid build version"
-    image=exllm-release:$sha
+    local image=exllm-release:$sha info image_id version site entry invalid
     jq -e --arg image "$image" 'all(.current,.previous; .image != $image)' <<< "$state" >/dev/null ||
         die "Commit is already retained"
-    docker load -i "$work/$image_archive" >/dev/null
-    image_id=$(docker image inspect "$image" | jq -er --arg sha "$sha" --arg version "$version" '
+    docker load --quiet >/dev/null
+    info=$(docker image inspect "$image" | jq -er --arg sha "$sha" '
         .[0] | select(.Os == "linux" and .Architecture == "amd64"
-            and .Config.Labels["org.opencontainers.image.revision"] == $sha
-            and .Config.Labels["org.opencontainers.image.version"] == $version) | .Id') ||
+            and .Config.Labels["org.opencontainers.image.revision"] == $sha)
+        | [.Id, .Config.Labels["org.opencontainers.image.version"]] | @tsv') ||
         die "Unexpected product image"
+    read -r image_id version <<< "$info"
+    [[ $image_id =~ ^sha256:[a-f0-9]{64}$ && $version =~ $version_pattern ]] || die "Invalid product image metadata"
 
-    validate_archive "$work/$site_archive" site
     staging=$(mktemp -d "$releases/.stage.XXXXXX")
     mkdir "$staging/site"
-    tar --no-same-owner --no-same-permissions --keep-old-files --strip-components=1 \
-        -xf "$work/$site_archive" -C "$staging/site"
-    [[ -d $staging/site/landing && -d $staging/site/models ]] || die "Static package is missing public pages"
+    copy_container=$(docker create --platform linux/amd64 "$image_id")
+    docker cp "$copy_container:/exllm-site/." "$staging/site/"
+    docker rm "$copy_container" >/dev/null
+    copy_container=
+    invalid=$(find "$staging/site" ! -type f ! -type d -print -quit)
+    [[ -z $invalid ]] || die "Invalid static file type"
+    [[ -f $staging/site/landing/public.html && -f $staging/site/models/index.html ]] ||
+        die "Image is missing public pages"
     find "$staging/site" -type d -exec chmod 755 {} +
     find "$staging/site" -type f -exec chmod 644 {} +
     shopt -s dotglob nullglob
+    for entry in "$staging/site"/*; do
+        case "${entry##*/}" in landing|models|logo.svg|favicon.ico|exbot-auth-v3.css) ;;
+            *) die "Image contains an unexpected static path" ;;
+        esac
+    done
     for entry in "$current_site"/*; do
-        name=${entry##*/}
-        [[ -e $staging/site/$name || -L $staging/site/$name ]] || cp -a -- "$entry" "$staging/site/"
+        [[ -e $staging/site/${entry##*/} ]] || cp -a -- "$entry" "$staging/site/"
     done
     shopt -u dotglob nullglob
-    for entry in landing/public.html models/index.html docs/index.html; do
-        [[ -f $staging/site/$entry ]] || die "Static release is missing a required page"
-    done
     site=exllm-${sha:0:12}-${staging##*.}
     mv -T -- "$staging/site" "$releases/$site"
-    target=$(release_record "$sha" "$image" "$image_id" "$version" "$site")
+    target=$(release_record "$sha" "$image" "$image_id" "$version" "$site" | jq -c '.managed = true')
 }
 
 release_record() {
     jq -nc --arg commit "$1" --arg image "$2" --arg image_id "$3" --arg version "$4" --arg site "$5" \
         '{$commit,$image,$image_id,$version,$site}'
+}
+
+retire_previous() {
+    local retired commit image id site dir containers details sources source live_site links
+    retired=$(jq -er '.previous | select(.managed == true) | [.commit,.image,.image_id,.site] | @tsv' <<< "$state") ||
+        return 0
+    read -r commit image id site <<< "$retired"
+    [[ $commit =~ ^[a-f0-9]{40}$ && $image == "exllm-release:$commit" && $id =~ ^sha256:[a-f0-9]{64}$ &&
+       $site =~ ^exllm-${commit:0:12}-[a-zA-Z0-9]+$ ]] || return 0
+    jq -es --arg image "$image" --arg id "$id" --arg site "$site" \
+        'all(.[]; .image != $image and .image_id != $id and .site != $site)' \
+        <<< "$before"$'\n'"$target" >/dev/null || return 0
+    dir=$(site_path "$releases/$site") || return 0
+    [[ $dir == "$releases/$site" && ! -L $dir ]] || return 0
+    [[ $(docker image inspect --format '{{.Id}}' "$image") == "$id" ]] || return 0
+    live_site=$(site_path "$pointer") || return
+    links=$(find "$current_site" "$live_site" -type l -print) || return
+    while IFS= read -r source; do
+        [[ -n $source ]] || continue
+        source=$(realpath -m -- "$source") || return
+        [[ $source != "$dir" && $source != "$dir/"* ]] || return 0
+    done <<< "$links"
+    containers=$(docker ps -aq) || return
+    if [[ -n $containers ]]; then
+        local -a ids
+        mapfile -t ids <<< "$containers"
+        details=$(docker container inspect "${ids[@]}" | jq -c '[.[] | {image: .Image, sources: [.Mounts[]?.Source]}]') ||
+            return
+        jq -e --arg id "$id" 'all(.[]; .image != $id)' <<< "$details" >/dev/null || return 0
+        sources=$(jq -r '.[].sources[]' <<< "$details") || return
+        while IFS= read -r source; do
+            [[ -n $source ]] || continue
+            source=$(realpath -m -- "$source") || return
+            [[ $source != "$dir" && $source != "$dir/"* && $dir != "${source%/}/"* ]] || return 0
+        done <<< "$sources"
+    fi
+    docker image rm --no-prune "$image" >/dev/null && rm -r -- "$dir" || return
+    printf 'Removed retired release %s\n' "$commit"
 }
 
 activate() {
@@ -238,6 +229,9 @@ jq --argjson target "$target" '.pending = $target' <<< "$state" | write_file "$s
 if activate "$target" &&
    jq -n --argjson current "$target" --argjson previous "$before" '{$current,$previous}' | write_file "$state_path"; then
     printf 'Active: %s; previous: %s\n' "$(jq -r .commit <<< "$target")" "$(jq -r .commit <<< "$before")"
+    if [[ $operation == deploy ]]; then
+        retire_previous || echo "Release activated; could not remove the retired release" >&2
+    fi
 else
     echo "Activation failed; restoring the previous release" >&2
     activate "$before" && write_file "$state_path" <<< "$state" || die "Automatic restore failed; release remains pending"

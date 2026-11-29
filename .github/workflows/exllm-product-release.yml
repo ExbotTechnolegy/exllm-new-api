@@ -39,7 +39,7 @@ jobs:
             deploy|rollback) ;;
             *) exit 1 ;;
           esac
-      - name: Fetch verified product artifacts
+      - name: Fetch the product image
         if: inputs.operation == 'deploy'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,7 +50,7 @@ jobs:
             --jq '.workflow_runs[] | [.run_number, .id, .head_sha] | @tsv' | sort -k1,1nr)
           while IFS=$'\t' read -r _ run_id sha; do
             [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || continue
-            artifact="exllm-product-$sha"
+            artifact="exllm-deploy-$sha"
             available=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" \
               -f name="$artifact" --jq 'any(.artifacts[]; .expired == false and .size_in_bytes > 0)')
             [[ "$available" == true ]] || continue
@@ -59,22 +59,18 @@ jobs:
 
             candidate=$(mktemp -d "$RUNNER_TEMP/exllm-candidate.XXXXXX")
             if ! gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name "$artifact" --dir "$candidate" ||
-               [[ ! -s "$candidate/new-api-image-linux-amd64.tar.gz" ||
-                  ! -s "$candidate/exllm-site.tar.gz" ||
-                  ! -s "$candidate/BUILD-METADATA" ]]; then
-              echo "Build $run_id has no downloadable, complete release package."
+               [[ ! -s "$candidate/new-api-image-linux-amd64.tar.gz" ]]; then
+              echo "Build $run_id has no downloadable product image."
               rm -rf -- "$candidate"
               continue
             fi
-            grep -Fx "source_commit=$sha" "$candidate/BUILD-METADATA"
-            grep -Fx "platform=linux/amd64" "$candidate/BUILD-METADATA"
             mv -- "$candidate" "$RUNNER_TEMP/exllm-release"
             printf 'RELEASE_SHA=%s\n' "$sha" >> "$GITHUB_ENV"
             printf 'Product commit **%s**\n\n[Product build run %s](%s/%s/actions/runs/%s)\n' \
               "$sha" "$run_id" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$run_id" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           done <<< "$runs"
-          echo "No successful EXLLM product build on exllm-dev has an available release package." >&2
+          echo "No successful EXLLM product build on exllm-dev has a deployable image." >&2
           exit 1
       - name: Invoke restricted production receiver
         env:
@@ -99,7 +95,5 @@ jobs:
           if [[ "$OPERATION" == rollback ]]; then
             "${remote[@]}" rollback </dev/null
           else
-            tar -C "$RUNNER_TEMP/exllm-release" -cf - \
-              BUILD-METADATA new-api-image-linux-amd64.tar.gz exllm-site.tar.gz |
-              "${remote[@]}" "deploy $RELEASE_SHA"
+            "${remote[@]}" "deploy $RELEASE_SHA" < "$RUNNER_TEMP/exllm-release/new-api-image-linux-amd64.tar.gz"
           fi
