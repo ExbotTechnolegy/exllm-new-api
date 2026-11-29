@@ -23,7 +23,7 @@ Use this workflow for versions that can start and roll back against the existing
 ## One-time maintenance setup
 
 1. In the repository's Actions environments, use `exllm-production` with a deployment branch rule for `exllm-dev` and no required reviewers. Set environment variable `EXAI_RELEASE_MAINTAINER` to the maintainer's GitHub login. Protect write access to the product branch and its workflows. [GitHub environment settings](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
-2. As the host administrator, install [receive-release.py](../deploy/postgres/receive-release.py) and [release-ssh-entry.sh](../deploy/postgres/release-ssh-entry.sh) in the root-owned `/usr/local/libexec/exai-release/` directory, with mode `0755`. The host needs Python 3.8+, current Docker Compose v2 and curl. Create a private root-owned state directory. Put that path and the **existing** production Compose and static settings in root-only `/etc/exai-release.json`. Use the following keys, replacing all sample values.
+2. As the host administrator, install [release-ssh-entry.sh](../deploy/postgres/release-ssh-entry.sh) in the root-owned `/usr/local/libexec/exai-release/` directory, with mode `0755`. The host needs Bash 4.4+, jq 1.6+, GNU tar and coreutils, flock, curl, and current Docker Compose v2. Create a private root-owned state directory. Put that path and the **existing** production Compose and static settings in root-only `/etc/exai-release.json`. Use the following keys, replacing all sample values.
 
    ```json
    {
@@ -47,10 +47,10 @@ Use this workflow for versions that can start and roll back against the existing
    Install a root-owned, `visudo`-validated sudoers entry for the receiver's two deployment operations.
 
    ```sudoers
-   exai-release ALL=(root) NOPASSWD: /usr/local/libexec/exai-release/receive-release.py rollback, /usr/local/libexec/exai-release/receive-release.py deploy *
+   exai-release ALL=(root) NOPASSWD: /usr/local/libexec/exai-release/release-ssh-entry.sh rollback, /usr/local/libexec/exai-release/release-ssh-entry.sh deploy *
    ```
 
-4. Run `sudo /usr/local/libexec/exai-release/receive-release.py bootstrap <running-image-commit-sha>` once. This checks and records the currently healthy image and static directory as the first rollback target. The SHA must match the image revision label or the full commit in its local tag. Keep other release paths from switching `current` or the application image after this handoff.
+4. For a new receiver, run `sudo /usr/local/libexec/exai-release/release-ssh-entry.sh bootstrap <running-image-commit-sha>` once. This checks and records the currently healthy image and static directory as the first rollback target. The SHA must match the image revision label or the full commit in its local tag. Keep other release paths from switching `current` or the application image after this handoff.
 5. Add the three secrets to the **environment**, using values supplied by the maintainer. Verify the host fingerprint on the host or through the provider console before supplying it. The runner connects to the standard SSH port.
 
    | Secret | Value |
@@ -60,3 +60,5 @@ Use this workflow for versions that can start and roll back against the existing
    | `EXAI_DEPLOY_KNOWN_HOSTS` | Verified OpenSSH known-hosts line for the exact hostname |
 
    Check that a remote command other than `deploy <sha>` or `rollback` is rejected before the first production dispatch.
+
+For an existing receiver, wait for any active release to finish. Install the new shell script at the same forced-command path and replace the sudoers rule with the rule above using `visudo`. Remove the old receiver's sudoers rule and command-specific PATH entry, then retire its executor. Keep the existing SSH key, configuration and `state.json`. The existing release record already provides the rollback baseline.
