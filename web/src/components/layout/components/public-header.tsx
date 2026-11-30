@@ -105,7 +105,7 @@ export function PublicHeader(props: PublicHeaderProps) {
       src={systemLogo}
       loading={loading}
       logoLoaded={logoLoaded}
-      className={cn('size-full object-contain', props.logoOnly ? 'rounded-none' : 'rounded-lg')}
+      className='size-full rounded-none object-contain scheme-light dark:scheme-dark'
     />
   )
   if (customLogo) logoContent = customLogo
@@ -223,7 +223,7 @@ export function PublicHeader(props: PublicHeaderProps) {
                 aria-label={props.logoOnly ? systemName : undefined}
                 className='group flex min-w-0 items-center gap-2.5'
               >
-                <div className='flex size-7 shrink-0 items-center justify-center transition-all duration-300 group-hover:scale-105'>
+                <div className='flex h-6 w-[5.75rem] shrink-0 items-center justify-center transition-all duration-300 group-hover:scale-105'>
                   {logoContent}
                 </div>
                 {!props.logoOnly && (

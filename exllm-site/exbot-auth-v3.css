@@ -51,8 +51,8 @@
     content: "";
     grid-area: 1 / 1;
     background:
-      linear-gradient(var(--exbot-accent), var(--exbot-accent)) 12% 78% / 72px 4px no-repeat,
-      url("/models/exai.svg") center / min(34%, 180px) auto no-repeat,
+      linear-gradient(var(--exbot-accent), var(--exbot-accent)) 3rem calc(50% + 2.75rem) / 72px 4px no-repeat,
+      url("/models/exai.svg?v=exai-full") 3rem center / min(56%, 180px) auto no-repeat,
       repeating-linear-gradient(135deg, transparent 0 39px, #ffffff0d 40px 41px),
       #20252d;
   }
@@ -64,6 +64,10 @@
     border: 0;
     color: white;
     padding: 2rem;
+  }
+
+  #root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) > a img {
+    color-scheme: dark;
   }
 
   #root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) > a h1 {
@@ -99,27 +103,4 @@
   min-height: 3rem;
   border-radius: .375rem;
   font-weight: 600;
-}
-
-@media (min-width: 900px) {
-  #root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container)::before {
-    background:
-      linear-gradient(var(--exbot-accent), var(--exbot-accent)) 3rem calc(50% + 2.75rem) / 4rem 4px no-repeat,
-      repeating-linear-gradient(135deg, transparent 0 39px, #ffffff0d 40px 41px),
-      #20252d;
-  }
-
-  #root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container)::after {
-    content: "EXAI";
-    grid-area: 1 / 1;
-    align-self: center;
-    z-index: 1;
-    margin: 0 3rem;
-    white-space: pre-line;
-    color: #fff;
-    font-size: clamp(1.75rem, 3vw, 3.25rem);
-    font-weight: 650;
-    line-height: 1.25;
-    pointer-events: none;
-  }
 }
