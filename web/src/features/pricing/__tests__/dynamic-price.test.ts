@@ -55,6 +55,25 @@ const summaryOptions = {
 }
 
 describe('expression price summaries', () => {
+  test('uses the standard list price when the expression starts with a long-context tier', () => {
+    const summary = getDynamicPricingSummary(
+      pricingModel({
+        model_name: 'gpt-6.1-sol',
+        billing_mode: 'tiered_expr',
+        billing_expr:
+          'len > 272000 ? tier("long", p * 28 + c * 105 + cr * 1.4 + cc * 35) : tier("standard", p * 14 + c * 70 + cr * 0.7 + cc * 17.5)',
+      }),
+      { tokenUnit: 'M', preferStandardTier: true }
+    )
+
+    expect(summary?.tier?.label).toBe('standard')
+    expect(summary?.primaryEntries.map((entry) => entry.value)).toEqual([14, 70])
+    expect(
+      summary?.entries.find((entry) => entry.field === 'cacheReadPrice')?.value
+    ).toBe(0.7)
+    expect(summary?.tiers.map((tier) => tier.label)).toEqual(['long', 'standard'])
+  })
+
   test('keeps request prices unchanged by token units and separates mixed billing units', () => {
     const model = pricingModel({
       billing_mode: 'tiered_expr',

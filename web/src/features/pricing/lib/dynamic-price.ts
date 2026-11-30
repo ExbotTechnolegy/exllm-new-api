@@ -54,6 +54,7 @@ export type DynamicPriceOptions = {
   groupRatioMultiplier?: number
   usageSchema?: BillingUsageSchema
   now?: Date
+  preferStandardTier?: boolean
 }
 
 export type DynamicPriceLabelKind = 'i18n' | 'schema'
@@ -138,6 +139,24 @@ function isTaskPricingTier(tier: DynamicPricingTier): tier is ParsedTaskTier {
     Object.hasOwn(tier, 'unitPrices') &&
     typeof (tier as ParsedTaskTier).unitPrices === 'object'
   )
+}
+
+function isStandardTokenTier(tier: DynamicPricingTier): boolean {
+  if (isTaskPricingTier(tier) || tier.billingUnit === 'request') return false
+
+  // Match the expression at zero usage to identify the starting tier.
+  return tier.conditions.every(({ op, value }) => {
+    switch (op) {
+      case '<':
+        return 0 < value
+      case '<=':
+        return 0 <= value
+      case '>':
+        return 0 > value
+      case '>=':
+        return 0 >= value
+    }
+  })
 }
 
 export function isDynamicPricingModel(model: PricingModel): boolean {
@@ -503,18 +522,23 @@ export function getDynamicPricingSummary(
     ? null
     : getCurrentTimePricingTiers(baseExpression, options.now ?? new Date())
   const summaryTiers = timeTiers ?? tiers
+  const standardTier = options.preferStandardTier
+    ? summaryTiers.find(isStandardTokenTier)
+    : undefined
   const tier = isTaskUsage
     ? (summaryTiers.at(-1) ?? null)
-    : (summaryTiers[0] ?? null)
+    : (standardTier ?? summaryTiers[0] ?? null)
   let entries = getDynamicPriceEntries(tier, {
     ...options,
     usageSchema: model.billing_usage_schema,
   })
   let isMixedBilling = false
   if (!isTaskUsage) {
-    const tokenTier = summaryTiers.find(
-      (item) => !isTaskPricingTier(item) && item.billingUnit !== 'request'
-    )
+    const tokenTier =
+      standardTier ??
+      summaryTiers.find(
+        (item) => !isTaskPricingTier(item) && item.billingUnit !== 'request'
+      )
     const requestTier = summaryTiers.find(
       (item) => !isTaskPricingTier(item) && item.billingUnit === 'request'
     )

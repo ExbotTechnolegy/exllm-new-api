@@ -55,6 +55,7 @@ export function CachedPriceCell(props: {
     () =>
       getDynamicPricingSummary(model, {
         now: billingTime === undefined ? undefined : new Date(billingTime),
+        preferStandardTier: true,
         tokenUnit,
         showRechargePrice,
         priceRate,

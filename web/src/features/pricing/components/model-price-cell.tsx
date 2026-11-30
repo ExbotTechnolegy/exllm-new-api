@@ -63,6 +63,7 @@ export function ModelPriceCell(props: {
         usdExchangeRate: options.usdExchangeRate,
         showRechargePrice: options.showRechargePrice,
         now: billingTime === undefined ? undefined : new Date(billingTime),
+        preferStandardTier: true,
         tokenUnit,
         showCurrencySymbol: false,
         groupRatioMultiplier: getDynamicDisplayGroupRatio(

@@ -75,6 +75,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const dynamicPriceOptions = useMemo(
     () => ({
       now: billingTime === undefined ? undefined : new Date(billingTime),
+      preferStandardTier: true,
       tokenUnit,
       showRechargePrice,
       priceRate,
