@@ -64,6 +64,9 @@ export default defineConfig(({ envMode }) => {
     },
     html: {
       template: './index.html',
+      // The template owns the favicon. Keep public/favicon.ico as a fallback asset.
+      tags: (tags) =>
+        tags.filter((tag) => tag.tag !== 'link' || tag.attrs?.rel !== 'icon'),
     },
     server: {
       host: '0.0.0.0',
