@@ -16,10 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
-import { Home } from '@/features/home'
+// An embedded or standalone SPA can serve its app shell at /. On that initial
+// load, open the bundled landing document instead of reloading the shell.
+const openedAtRoot =
+  typeof window !== 'undefined' && window.location.pathname === '/'
 
 export const Route = createFileRoute('/')({
-  component: Home,
+  beforeLoad: ({ location }) => {
+    const path = openedAtRoot ? '/landing/public.html' : '/'
+    throw redirect({
+      href: path + location.href.slice(1),
+      reloadDocument: true,
+      replace: true,
+    })
+  },
 })

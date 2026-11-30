@@ -74,6 +74,12 @@ export default defineConfig(({ envMode }) => {
       proxy: devProxy,
     },
     output: {
+      copy: [
+        {
+          from: path.resolve(__dirname, '../exllm-site/landing/public.html'),
+          to: 'landing/public.html',
+        },
+      ],
       // Production optimizations
       minify: isProd,
       target: 'web',
