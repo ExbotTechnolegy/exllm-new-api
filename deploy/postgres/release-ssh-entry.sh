@@ -96,13 +96,12 @@ prepare() {
     copy_container=
     invalid=$(find "$staging" ! -type f ! -type d -print -quit)
     [[ -z $invalid ]] || die "Invalid static file type"
-    [[ -f $staging/landing/public.html && -f $staging/models/index.html ]] ||
-        die "Image is missing public pages"
+    [[ -f $staging/landing/public.html ]] || die "Image is missing the homepage"
     find "$staging" -type d -exec chmod 755 {} +
     find "$staging" -type f -exec chmod 644 {} +
     shopt -s dotglob nullglob
     for entry in "$staging"/*; do
-        case "${entry##*/}" in landing|models|docs|logo.svg|favicon.ico|exbot-auth-v3.css) ;;
+        case "${entry##*/}" in landing|docs|logo.svg|favicon.ico|exai-wordmark-light.svg|exbot-auth-v3.css) ;;
             *) die "Image contains an unexpected static path" ;;
         esac
     done
@@ -110,7 +109,7 @@ prepare() {
         die "Image is missing the public docs index"
     fi
     for entry in "$current_site"/*; do
-        [[ -e $staging/${entry##*/} ]] || cp -a -- "$entry" "$staging/"
+        [[ ${entry##*/} == models || -e $staging/${entry##*/} ]] || cp -a -- "$entry" "$staging/"
     done
     site=exllm-${sha:0:12}-${staging##*.}
     mv -T -- "$staging" "$releases/$site"

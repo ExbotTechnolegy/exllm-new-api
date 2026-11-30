@@ -6,7 +6,7 @@ Pushing a commit to `exllm-dev` starts **EXLLM product build** in GitHub Actions
 | --- | --- |
 | `new-api-linux-amd64.tar.gz` | Executable `new-api`, embedded console, and license files |
 | `new-api-image-linux-amd64.tar.gz` | Docker image containing the same executable and the product site, labeled with the full Git commit and application version |
-| `exllm-site.tar.gz` | The tracked `exllm-site/` directory, including the home page, model market, and branding assets |
+| `exllm-site.tar.gz` | The tracked `exllm-site/` directory, including the home page, public documentation, and branding assets |
 | `BUILD-METADATA` | Git commit, application version, and target platform |
 | `SHA256SUMS` | Archive checksums |
 
@@ -87,3 +87,18 @@ Create root-only `state.json` in the configured state directory with the followi
 ## Clean up retired releases
 
 Hold the site's release lock and resolve any pending operation before cleanup. Protect the image references, IDs and directories in both `current` and `previous` and the target of the public `current` symlink. For a specific retired image and directory, confirm their release origin and inspect running and stopped containers for image or mount references. Check for static symlinks that point into the retired directory. Skip old baselines and anything with unresolved ownership or references. Remove only the verified retired tag with `docker image rm --no-prune <tag>` and its exact directory under `releases/`.
+
+## Redirect legacy model market URLs
+
+Before the first deploy without the old static model directory, install the receiver from the same product release. In the live site's Nginx server block, replace the two old model market locations with the following. The SVG location serves the same light wordmark for cached login CSS and for rollback to a release that still stores it under the old directory.
+
+```nginx
+location = /models { return 308 /pricing$is_args$args; }
+location /models/ { return 308 /pricing$is_args$args; }
+location ~ ^/(exai-wordmark-light|models/exai)[.]svg$ {
+    root /opt/ai-public/current;
+    try_files /exai-wordmark-light.svg /models/exai.svg =404;
+}
+```
+
+Validate with `nginx -t` and reload before deploying. Check that `/models` and `/models/` redirect to `/pricing` with the query string intact. Check that the old SVG URL still serves the light wordmark.
