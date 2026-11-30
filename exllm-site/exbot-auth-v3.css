@@ -110,7 +110,7 @@
   }
 
   #root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container)::after {
-    content: "ExbotAI";
+    content: "EXAI";
     grid-area: 1 / 1;
     align-self: center;
     z-index: 1;

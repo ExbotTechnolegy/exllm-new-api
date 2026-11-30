@@ -32,3 +32,9 @@ export function applyFaviconToDom(url: string) {
     // Ignore malformed URLs
   }
 }
+
+export function applySystemNameToDom(name: string) {
+  if (typeof document === 'undefined' || !name) return
+  document.title = name
+  document.querySelector('meta[name="title"]')?.setAttribute('content', name)
+}

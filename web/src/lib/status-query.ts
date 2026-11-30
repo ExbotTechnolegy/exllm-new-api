@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 
+import { applySystemNameToDom, applyFaviconToDom } from '@/lib/dom-utils'
 import { getStatus } from '@/lib/api'
 import { DEFAULT_SYSTEM_NAME, DEFAULT_LOGO } from '@/lib/constants'
 import {
@@ -143,6 +144,8 @@ async function fetchStatus(): Promise<StatusData | null> {
         console.warn('[status] Failed to sync status to system config', err)
       }
     }
+    if (typeof status.system_name === 'string') applySystemNameToDom(status.system_name)
+    if (typeof status.logo === 'string') applyFaviconToDom(status.logo)
     writeCachedStatus(status)
   }
 

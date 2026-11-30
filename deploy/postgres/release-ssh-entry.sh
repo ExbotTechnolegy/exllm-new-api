@@ -102,10 +102,13 @@ prepare() {
     find "$staging" -type f -exec chmod 644 {} +
     shopt -s dotglob nullglob
     for entry in "$staging"/*; do
-        case "${entry##*/}" in landing|models|logo.svg|favicon.ico|exbot-auth-v3.css) ;;
+        case "${entry##*/}" in landing|models|docs|logo.svg|favicon.ico|exbot-auth-v3.css) ;;
             *) die "Image contains an unexpected static path" ;;
         esac
     done
+    if [[ -e $staging/docs && ! -f $staging/docs/index.html ]]; then
+        die "Image is missing the public docs index"
+    fi
     for entry in "$current_site"/*; do
         [[ -e $staging/${entry##*/} ]] || cp -a -- "$entry" "$staging/"
     done
