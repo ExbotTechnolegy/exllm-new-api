@@ -25,14 +25,14 @@ For commercial licensing, please contact support@quantumnous.com
  * - Chained properties: "OpenAI.Avatar.type={'platform'}"
  * - Size parameter: getLobeIcon("OpenAI", 20)
  */
-import * as LobeIcons from '@lobehub/icons'
-import type React from 'react'
+import { toc } from '@lobehub/icons/es/toc'
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 
 import sglangLogo from '@/assets/brand-icons/sglang.svg'
 import { IconSub2api } from '@/assets/custom/icon-sub2api'
 import { IconWan } from '@/assets/custom/icon-wan'
 
-const CUSTOM_ICONS: Record<string, React.ComponentType<{ size?: number }>> = {
+const CUSTOM_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   SGLang: (props) => (
     <img
       src={sglangLogo}
@@ -95,29 +95,9 @@ function parseValue(raw: string | undefined | null): string | number | boolean {
 export function getLobeIcon(
   iconName: string | undefined | null,
   size: number = 20
-): React.ReactNode {
-  if (!iconName || typeof iconName !== 'string') {
-    return (
-      <div
-        className='bg-muted text-muted-foreground flex items-center justify-center rounded-full text-xs font-medium'
-        style={{ width: size, height: size }}
-      >
-        ?
-      </div>
-    )
-  }
-
-  const trimmedName = iconName.trim()
-  if (!trimmedName) {
-    return (
-      <div
-        className='bg-muted text-muted-foreground flex items-center justify-center rounded-full text-xs font-medium'
-        style={{ width: size, height: size }}
-      >
-        ?
-      </div>
-    )
-  }
+): ReactNode {
+  const trimmedName = typeof iconName === 'string' ? iconName.trim() : ''
+  if (!trimmedName) return iconFallback('?', size)
 
   // Parse component path and chained properties
   const segments = trimmedName.split('.')
@@ -126,39 +106,90 @@ export function getLobeIcon(
   if (CustomIcon) {
     return <CustomIcon size={size} />
   }
-  const BaseIcon = (LobeIcons as Record<string, unknown>)[baseKey] as
-    | Record<string, unknown>
-    | undefined
+  const fallback = iconFallback(trimmedName, size)
+  const Icon = iconFamilies.get(baseKey)
+  if (!Icon) return fallback
+  return (
+    <Suspense fallback={fallback}>
+      <Icon segments={segments} size={size} />
+    </Suspense>
+  )
+}
 
-  let IconComponent: React.ComponentType<Record<string, unknown>> | undefined
+function iconFallback(name: string, size: number) {
+  return (
+    <div
+      className='bg-muted text-muted-foreground flex items-center justify-center rounded-full text-xs font-medium'
+      style={{ width: size, height: size }}
+    >
+      {name.charAt(0).toUpperCase()}
+    </div>
+  )
+}
+
+type IconProps = { segments: string[]; size: number }
+type Family = ComponentType<Record<string, unknown>> & Record<string, unknown>
+
+// Create stable lazy component types. The module is requested only on render.
+function lazyFamily(load: () => Promise<{ default: unknown }>) {
+  return lazy(async () => {
+    const family = (await load()).default as Family
+    return { default: (props: IconProps) => renderFamily(family, props) }
+  })
+}
+
+const iconFamilies = new Map(
+  toc.map(
+    ({ id }) =>
+      [
+        id,
+        lazyFamily(
+          () =>
+            import(
+              /* webpackInclude: /[/\\]es[/\\][A-Z][^/\\]*[/\\]index\.js$/ */
+              `../../node_modules/@lobehub/icons/es/${id}/index.js`
+            )
+        ),
+      ] as const
+  )
+)
+
+// The package also exports these renderable components outside its brand list.
+for (const name of [
+  'AgentIcon',
+  'IconAvatar',
+  'IconCombine',
+  'ModelIcon',
+  'ModelTag',
+  'ProviderCombine',
+  'ProviderIcon',
+]) {
+  iconFamilies.set(
+    name,
+    lazyFamily(
+      () =>
+        import(
+          /* webpackInclude: /[/\\]features[/\\](AgentIcon|IconAvatar|IconCombine|ModelIcon|ModelTag|ProviderCombine|ProviderIcon)[/\\]index\.js$/ */
+          `../../node_modules/@lobehub/icons/es/features/${name}/index.js`
+        )
+    )
+  )
+}
+
+function renderFamily(BaseIcon: Family, { segments, size }: IconProps) {
+  let IconComponent: ComponentType<Record<string, unknown>>
   let propStartIndex: number
 
-  if (BaseIcon && segments.length > 1 && BaseIcon[segments[1]]) {
-    IconComponent = BaseIcon[segments[1]] as React.ComponentType<
-      Record<string, unknown>
-    >
+  const variant = BaseIcon[segments[1]]
+  if (segments.length > 1 && variant) {
+    if (typeof variant !== 'function' && typeof variant !== 'object') {
+      return iconFallback(segments[0], size)
+    }
+    IconComponent = variant as ComponentType<Record<string, unknown>>
     propStartIndex = 2
   } else {
-    IconComponent = (LobeIcons as Record<string, unknown>)[baseKey] as
-      | React.ComponentType<Record<string, unknown>>
-      | undefined
+    IconComponent = BaseIcon
     propStartIndex = segments.length > 1 && /^[A-Z]/.test(segments[1]) ? 2 : 1
-  }
-
-  // Fallback if icon not found
-  if (
-    !IconComponent ||
-    (typeof IconComponent !== 'function' && typeof IconComponent !== 'object')
-  ) {
-    const firstLetter = trimmedName.charAt(0).toUpperCase()
-    return (
-      <div
-        className='bg-muted text-muted-foreground flex items-center justify-center rounded-full text-xs font-medium'
-        style={{ width: size, height: size }}
-      >
-        {firstLetter}
-      </div>
-    )
   }
 
   // Parse chained properties (e.g., "type={'platform'}", "shape='square'")
@@ -189,7 +220,7 @@ export function getLobeIcon(
 
 // The selector uses the same installed icon registry as the renderer.
 export function getLobeIconNames(): string[] {
-  const names = LobeIcons.toc.flatMap((icon) =>
+  const names = toc.flatMap((icon) =>
     icon.param.hasColor ? [icon.id, `${icon.id}.Color`] : [icon.id]
   )
   return [...new Set([...names, ...Object.keys(CUSTOM_ICONS)])].sort()
