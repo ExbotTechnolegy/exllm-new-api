@@ -113,6 +113,7 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/topup/info", controller.GetTopUpInfo)
 				selfRoute.GET("/topup/self", controller.GetUserTopUps)
 				selfRoute.GET("/topup/self/invoices", controller.ListRechargeInvoices(false))
+				selfRoute.GET("/topup/self/invoice-orders", controller.ListInvoiceOrders)
 				selfRoute.POST("/topup/self/invoices", middleware.UserCriticalRateLimit("invoice-request"), controller.CreateRechargeInvoice)
 				selfRoute.GET("/topup/self/invoices/:invoice_id/pdf", controller.DownloadRechargeInvoice)
 				selfRoute.POST("/topup", middleware.CriticalRateLimit(), controller.TopUp)

@@ -65,7 +65,7 @@ func CreateRechargeInvoice(c *gin.Context) {
 func ListRechargeInvoices(admin bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		page := common.GetPageQuery(c)
-		invoices, total, err := model.ListRechargeInvoices(c.GetInt("id"), admin, page)
+		invoices, total, err := model.ListRechargeInvoices(c.GetInt("id"), admin, c.Query("status") == model.InvoicePending, page)
 		if err != nil {
 			invoiceError(c, err)
 			return
@@ -74,6 +74,23 @@ func ListRechargeInvoices(admin bool) gin.HandlerFunc {
 		page.SetItems(invoices)
 		common.ApiSuccess(c, page)
 	}
+}
+
+func ListInvoiceOrders(c *gin.Context) {
+	page := common.GetPageQuery(c)
+	tradeNo := strings.TrimSpace(c.Query("trade_no"))
+	if len(tradeNo) > 255 {
+		common.ApiErrorMsg(c, "订单号过长")
+		return
+	}
+	orders, total, err := model.ListInvoiceOrders(c.GetInt("id"), tradeNo, page)
+	if err != nil {
+		invoiceError(c, err)
+		return
+	}
+	page.SetTotal(int(total))
+	page.SetItems(orders)
+	common.ApiSuccess(c, page)
 }
 
 func ReviewRechargeInvoice(issue bool) gin.HandlerFunc {

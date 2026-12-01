@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"math"
+	"slices"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/shopspring/decimal"
@@ -46,8 +47,29 @@ func (order *TopUp) CanRequestInvoice() bool {
 		isInvoicePaymentMethod(order.PaymentMethod)
 }
 
+var invoicePaymentMethods = []string{"wxpay", "alipay"}
+
 func isInvoicePaymentMethod(method string) bool {
-	return method == "wxpay" || method == "alipay"
+	return slices.Contains(invoicePaymentMethods, method)
+}
+
+// Returned requests can be corrected from the application list. The picker
+// shows only orders that have not been submitted yet.
+func ListInvoiceOrders(userID int, tradeNo string, page *common.PageInfo) ([]TopUp, int64, error) {
+	query := DB.Model(&TopUp{}).
+		Where("user_id = ? AND status = ? AND payment_method IN ?", userID, common.TopUpStatusSuccess, invoicePaymentMethods).
+		Where("(payment_provider IN ? OR payment_provider IS NULL)", []string{PaymentProviderEpay, ""}).
+		Where("id NOT IN (?)", DB.Model(&RechargeInvoice{}).Select("top_up_id").Where("user_id = ?", userID))
+	if tradeNo != "" {
+		query = query.Where("trade_no = ?", tradeNo)
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	orders := []TopUp{}
+	err := query.Order("id desc").Limit(page.GetPageSize()).Offset(page.GetStartIdx()).Find(&orders).Error
+	return orders, total, err
 }
 
 // CNY proof must match the original charge, independent of credited quota.
@@ -101,10 +123,13 @@ func RequestRechargeInvoice(userID, orderID int, title, taxNumber string) error 
 	})
 }
 
-func ListRechargeInvoices(userID int, admin bool, page *common.PageInfo) ([]RechargeInvoice, int64, error) {
+func ListRechargeInvoices(userID int, admin, pendingOnly bool, page *common.PageInfo) ([]RechargeInvoice, int64, error) {
 	query := DB.Model(&RechargeInvoice{})
 	if !admin {
 		query = query.Where("user_id = ?", userID)
+	}
+	if admin && pendingOnly {
+		query = query.Where("status = ?", InvoicePending)
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {

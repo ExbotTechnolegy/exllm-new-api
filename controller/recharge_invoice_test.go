@@ -198,3 +198,43 @@ func TestRechargeInvoicePDFRequiresOwnershipAndFinanceRole(t *testing.T) {
 	assert.True(t, strings.HasPrefix(response.Header().Get("Content-Disposition"), "attachment;"))
 	assert.Contains(t, response.Header().Get("Cache-Control"), "no-store")
 }
+
+func TestInvoiceManagementListsSeparateCustomerAndFinance(t *testing.T) {
+	admin, token := setupAccessTokenAudit(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.TopUp{}, &model.RechargeInvoice{}))
+	customerToken := "invoice-list-owner-token"
+	customer := model.User{Username: "invoice-list-owner", AccessToken: &customerToken,
+		Role: common.RoleCommonUser, Status: common.UserStatusEnabled, AffCode: "invoice-list-owner"}
+	require.NoError(t, model.DB.Create(&customer).Error)
+	orders := []model.TopUp{
+		{UserId: customer.Id, TradeNo: "EXAI-ELIGIBLE", Status: common.TopUpStatusSuccess, PaymentMethod: "alipay", PaymentProvider: model.PaymentProviderEpay},
+		{UserId: customer.Id, TradeNo: "EXAI-SUBMITTED", Status: common.TopUpStatusSuccess, PaymentMethod: "wxpay", PaymentProvider: model.PaymentProviderEpay},
+		{UserId: customer.Id, TradeNo: "EXAI-UNPAID", Status: common.TopUpStatusPending, PaymentMethod: "alipay", PaymentProvider: model.PaymentProviderEpay},
+		{UserId: admin.Id, TradeNo: "EXAI-OTHER", Status: common.TopUpStatusSuccess, PaymentMethod: "wxpay", PaymentProvider: model.PaymentProviderEpay},
+	}
+	require.NoError(t, model.DB.Create(&orders).Error)
+	require.NoError(t, model.RequestRechargeInvoice(customer.Id, orders[1].Id, "Sample Company", "TEST1"))
+	require.NoError(t, model.RequestRechargeInvoice(admin.Id, orders[3].Id, "Other Company", "TEST2"))
+	var otherInvoice model.RechargeInvoice
+	require.NoError(t, model.DB.Where("top_up_id = ?", orders[3].Id).Take(&otherInvoice).Error)
+	require.NoError(t, model.ReviewRechargeInvoice(otherInvoice.Id, otherInvoice.Revision, admin.Id, "Please check the details", nil, model.InvoicePaymentProof{}))
+
+	router := gin.New()
+	router.GET("/self/invoice-orders", middleware.UserAuth(), ListInvoiceOrders)
+	router.GET("/invoices", middleware.AdminAuth(), ListRechargeInvoices(true))
+	picker := auditRequest(router, http.MethodGet, "/self/invoice-orders", customerToken)
+	require.Equal(t, http.StatusOK, picker.Code)
+	assert.Contains(t, picker.Body.String(), "EXAI-ELIGIBLE")
+	assert.NotContains(t, picker.Body.String(), "EXAI-SUBMITTED")
+	assert.NotContains(t, picker.Body.String(), "EXAI-UNPAID")
+	assert.NotContains(t, picker.Body.String(), "EXAI-OTHER")
+
+	require.Equal(t, http.StatusForbidden, auditRequest(router, http.MethodGet, "/invoices", customerToken).Code)
+	pending := auditRequest(router, http.MethodGet, "/invoices?status=pending", token)
+	require.Equal(t, http.StatusOK, pending.Code)
+	assert.Contains(t, pending.Body.String(), "EXAI-SUBMITTED")
+	assert.NotContains(t, pending.Body.String(), "EXAI-OTHER")
+	all := auditRequest(router, http.MethodGet, "/invoices", token)
+	require.Equal(t, http.StatusOK, all.Code)
+	assert.Contains(t, all.Body.String(), "EXAI-OTHER")
+}

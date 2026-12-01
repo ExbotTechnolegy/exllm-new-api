@@ -1,5 +1,13 @@
 {
   "translation": {
+    "All invoice requests": "All invoice requests",
+    "Choose one successful WeChat Pay or Alipay recharge.": "Choose one successful WeChat Pay or Alipay recharge.",
+    "Invoice management": "Invoice management",
+    "No eligible recharge orders": "No eligible recharge orders",
+    "Pending invoice requests": "Pending invoice requests",
+    "Request invoices and track their status.": "Request invoices and track their status.",
+    "Select a recharge order": "Select a recharge order",
+    "Select order": "Select order",
     "Check that this order is paid and has no refund in the merchant portal.": "Check that this order is paid and has no refund in the merchant portal.",
     "Correct and resubmit": "Correct and resubmit",
     "Deliver invoice PDF": "Deliver invoice PDF",

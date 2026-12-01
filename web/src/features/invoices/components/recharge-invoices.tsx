@@ -28,11 +28,10 @@ import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import type { ApiResponse } from '@/features/wallet/types'
 import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
-
-import type { ApiResponse } from '../../types'
 
 const ownInvoices = '/api/user/topup/self/invoices'
 const adminInvoices = '/api/user/topup/invoices'
@@ -66,11 +65,11 @@ const requestSchema = z.object({
     .regex(/^[a-z0-9]{1,32}$/i),
 })
 
-function formatPaidCents(cents: number) {
+export function formatPaidCents(cents: number) {
   return `¥${(cents / 100).toFixed(2)}`
 }
 
-type ApplicationOrder = {
+export type ApplicationOrder = {
   id: number
   paidCents: number
   title?: string
@@ -108,7 +107,10 @@ export function InvoiceRequestDialog({
       )
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['wallet-invoices'] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['wallet-invoices'] }),
+        queryClient.invalidateQueries({ queryKey: ['invoice-orders'] }),
+      ])
       onSubmitted?.()
       close()
     },
@@ -333,7 +335,13 @@ function ReviewInvoiceDialog({
   )
 }
 
-export function RechargeInvoices({ isAdmin }: { isAdmin: boolean }) {
+export function RechargeInvoices({
+  isAdmin,
+  pendingOnly = false,
+}: {
+  isAdmin: boolean
+  pendingOnly?: boolean
+}) {
   const { t } = useTranslation()
   const userId = useAuthStore((store) => store.auth.user?.id)
   const [page, setPage] = useState(1)
@@ -343,12 +351,16 @@ export function RechargeInvoices({ isAdmin }: { isAdmin: boolean }) {
     action: 'issue' | 'return'
   }>()
   const invoices = useQuery({
-    queryKey: ['wallet-invoices', userId, isAdmin, page],
+    queryKey: ['wallet-invoices', userId, isAdmin, pendingOnly, page],
     queryFn: async () => {
       const { data } = await api.get<
         ApiResponse<{ items: Invoice[]; total: number }>
       >(isAdmin ? adminInvoices : ownInvoices, {
-        params: { p: page, page_size: pageSize },
+        params: {
+          p: page,
+          page_size: pageSize,
+          status: pendingOnly ? 'pending' : undefined,
+        },
       })
       return requireServerSuccess(data).data
     },
