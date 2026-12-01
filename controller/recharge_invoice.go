@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/mail"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,7 +22,7 @@ import (
 // Keep the raw upload below the default 1 MiB proxy limit.
 const maxInvoicePDFBytes = 900 * 1024
 
-var invoiceTaxNumber = regexp.MustCompile(`^[A-Z0-9]{1,32}$`)
+var invoiceTaxNumber = regexp.MustCompile(`^[A-Z0-9]{15,20}$`)
 var invoiceMerchantReference = regexp.MustCompile(`^[A-Za-z0-9_-]{6,64}$`)
 
 func invoiceError(c *gin.Context, err error) {
@@ -39,23 +40,40 @@ func invoiceError(c *gin.Context, err error) {
 
 func CreateRechargeInvoice(c *gin.Context) {
 	var req struct {
-		OrderID   int    `json:"order_id"`
-		Title     string `json:"title"`
-		TaxNumber string `json:"tax_number"`
+		OrderID int `json:"order_id"`
+		model.InvoiceApplicant
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
-	if err := c.ShouldBindJSON(&req); err != nil {
-		common.ApiErrorMsg(c, "请填写开票抬头和税号")
+	if err := c.ShouldBindJSON(&req); err != nil || req.OrderID <= 0 {
+		common.ApiErrorMsg(c, "请选择有效的充值订单")
 		return
 	}
 	req.Title = strings.TrimSpace(req.Title)
-	req.TaxNumber = strings.ToUpper(strings.TrimSpace(req.TaxNumber))
-	if req.OrderID <= 0 || req.Title == "" || utf8.RuneCountInString(req.Title) > 160 ||
-		strings.ContainsAny(req.Title, "\x00\r\n") || !invoiceTaxNumber.MatchString(req.TaxNumber) {
-		common.ApiErrorMsg(c, "请填写有效的开票抬头和税号")
+	if req.Title == "" || utf8.RuneCountInString(req.Title) > 160 || strings.ContainsAny(req.Title, "\x00\r\n") {
+		common.ApiErrorMsg(c, "请填写有效的发票抬头")
 		return
 	}
-	if err := model.RequestRechargeInvoice(c.GetInt("id"), req.OrderID, req.Title, req.TaxNumber); err != nil {
+	req.RecipientEmail = strings.TrimSpace(req.RecipientEmail)
+	address, err := mail.ParseAddress(req.RecipientEmail)
+	_, domain, _ := strings.Cut(req.RecipientEmail, "@")
+	if err != nil || address.Address != req.RecipientEmail || len(req.RecipientEmail) > 254 || !strings.Contains(domain, ".") {
+		common.ApiErrorMsg(c, "请填写有效的接收邮箱")
+		return
+	}
+	switch req.RecipientType {
+	case model.InvoiceRecipientCompany:
+		req.TaxNumber = strings.ToUpper(strings.TrimSpace(req.TaxNumber))
+		if !invoiceTaxNumber.MatchString(req.TaxNumber) {
+			common.ApiErrorMsg(c, "企业税号须为 15 至 20 位字母或数字")
+			return
+		}
+	case model.InvoiceRecipientIndividual:
+		req.TaxNumber = ""
+	default:
+		common.ApiErrorMsg(c, "请选择企业或个人抬头")
+		return
+	}
+	if err := model.RequestRechargeInvoice(c.GetInt("id"), req.OrderID, req.InvoiceApplicant); err != nil {
 		invoiceError(c, err)
 		return
 	}

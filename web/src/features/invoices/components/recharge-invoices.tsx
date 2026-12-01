@@ -28,6 +28,8 @@ import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { formatTimestamp } from '@/features/wallet/lib/billing'
 import type { ApiResponse } from '@/features/wallet/types'
 import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -45,6 +47,10 @@ type Invoice = {
   trade_no: string
   title: string
   tax_number: string
+  recipient_type?: RecipientType
+  recipient_email?: string
+  order_count: number
+  requested_at: number
   paid_cents: number
   revision: number
   reason?: string
@@ -57,13 +63,21 @@ const statuses = {
   returned: { label: 'Invoice returned', variant: 'danger' },
 } as const
 
-const requestSchema = z.object({
-  title: z.string().trim().min(1).max(160),
-  taxNumber: z
-    .string()
-    .trim()
-    .regex(/^[a-z0-9]{1,32}$/i),
-})
+type RecipientType = 'company' | 'individual'
+
+const requestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(160),
+    recipientType: z.enum(['company', 'individual']),
+    recipientEmail: z.string().trim().max(254).email(),
+    taxNumber: z.string().trim(),
+  })
+  .refine(
+    (data) =>
+      data.recipientType === 'individual' ||
+      /^[a-z0-9]{15,20}$/i.test(data.taxNumber),
+    { path: ['taxNumber'] }
+  )
 
 export function formatPaidCents(cents: number) {
   return `¥${(cents / 100).toFixed(2)}`
@@ -72,6 +86,9 @@ export function formatPaidCents(cents: number) {
 export type ApplicationOrder = {
   id: number
   paidCents: number
+  tradeNo: string
+  recipientType?: RecipientType
+  recipientEmail?: string
   title?: string
   taxNumber?: string
 }
@@ -91,9 +108,12 @@ export function InvoiceRequestDialog({
     resolver: zodResolver(requestSchema),
     defaultValues: {
       title: order.title ?? '',
+      recipientType: order.recipientType ?? 'company',
+      recipientEmail: order.recipientEmail ?? '',
       taxNumber: order.taxNumber ?? '',
     },
   })
+  const recipientType = form.watch('recipientType')
   const request = useMutation({
     mutationFn: async (data: z.infer<typeof requestSchema>) => {
       requireServerSuccess(
@@ -101,7 +121,9 @@ export function InvoiceRequestDialog({
           await api.post(ownInvoices, {
             order_id: order.id,
             title: data.title,
-            tax_number: data.taxNumber,
+            recipient_type: data.recipientType,
+            recipient_email: data.recipientEmail,
+            tax_number: data.recipientType === 'company' ? data.taxNumber : '',
           })
         ).data
       )
@@ -132,11 +154,49 @@ export function InvoiceRequestDialog({
       contentClassName='sm:max-w-md'
     >
       <form
+        noValidate
         className='space-y-4'
         onSubmit={form.handleSubmit((data) => request.mutate(data))}
       >
+        <div className='text-muted-foreground text-sm break-all'>
+          <p>
+            {t('Trade No.')} · {order.tradeNo}
+          </p>
+          <p>
+            {t('Ordinary invoice')} · {t('Technical service fee')}
+          </p>
+        </div>
+        <fieldset className='space-y-2'>
+          <legend className='text-sm font-medium'>
+            {t('Invoice recipient type')}
+          </legend>
+          <RadioGroup
+            aria-label={t('Invoice recipient type')}
+            value={recipientType}
+            onValueChange={(value) => {
+              if (value !== 'company' && value !== 'individual') return
+              form.setValue('recipientType', value)
+              form.setValue('taxNumber', '')
+              form.clearErrors('taxNumber')
+            }}
+            className='flex gap-4'
+          >
+            <Label>
+              <RadioGroupItem value='company' />
+              {t('Company recipient')}
+            </Label>
+            <Label>
+              <RadioGroupItem value='individual' />
+              {t('Individual recipient')}
+            </Label>
+          </RadioGroup>
+        </fieldset>
         <div className='space-y-2'>
-          <Label htmlFor='invoice-title'>{t('Invoice title')}</Label>
+          <Label htmlFor='invoice-title'>
+            {recipientType === 'individual'
+              ? t('Full name for invoice')
+              : t('Invoice title')}
+          </Label>
           <Input
             id='invoice-title'
             maxLength={160}
@@ -149,21 +209,46 @@ export function InvoiceRequestDialog({
             </p>
           )}
         </div>
+        {recipientType === 'company' && (
+          <div className='space-y-2'>
+            <Label htmlFor='invoice-tax-number'>
+              {t('Tax identification number')}
+            </Label>
+            <Input
+              id='invoice-tax-number'
+              maxLength={20}
+              aria-invalid={!!form.formState.errors.taxNumber}
+              {...form.register('taxNumber')}
+            />
+            {form.formState.errors.taxNumber && (
+              <p className='text-destructive text-xs' role='alert'>
+                {t(
+                  'Enter 15 to 20 letters or digits for the company tax number.'
+                )}
+              </p>
+            )}
+          </div>
+        )}
         <div className='space-y-2'>
-          <Label htmlFor='invoice-tax-number'>
-            {t('Tax identification number')}
+          <Label htmlFor='invoice-recipient-email'>
+            {t('Invoice recipient email')}
           </Label>
           <Input
-            id='invoice-tax-number'
-            maxLength={32}
-            aria-invalid={!!form.formState.errors.taxNumber}
-            {...form.register('taxNumber')}
+            id='invoice-recipient-email'
+            type='email'
+            autoComplete='email'
+            maxLength={254}
+            aria-invalid={!!form.formState.errors.recipientEmail}
+            {...form.register('recipientEmail')}
           />
-          {form.formState.errors.taxNumber && (
+          {form.formState.errors.recipientEmail && (
             <p className='text-destructive text-xs' role='alert'>
-              {t('Enter a tax number using letters and digits.')}
+              {t('Enter a valid invoice recipient email.')}
             </p>
           )}
+          <p className='text-muted-foreground text-xs'>
+            {t('Download the issued invoice from Invoice management.')}
+          </p>
         </div>
         <div className='flex justify-end gap-2'>
           <Button
@@ -407,19 +492,68 @@ export function RechargeInvoices({
               copyable={false}
             />
           </div>
-          <dl className='grid gap-2 text-sm sm:grid-cols-2'>
+          <dl className='grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3'>
+            <div>
+              <dt className='text-muted-foreground'>
+                {t('Invoice requested at')}
+              </dt>
+              <dd>
+                {invoice.requested_at > 0
+                  ? formatTimestamp(invoice.requested_at)
+                  : '—'}
+              </dd>
+            </div>
+            {invoice.recipient_type && (
+              <div>
+                <dt className='text-muted-foreground'>
+                  {t('Invoice kind and item')}
+                </dt>
+                <dd>
+                  {t('Ordinary invoice')} · {t('Technical service fee')}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt className='text-muted-foreground'>
+                {t('Invoice recipient type')}
+              </dt>
+              <dd>
+                {invoice.recipient_type === 'company' && t('Company recipient')}
+                {invoice.recipient_type === 'individual' &&
+                  t('Individual recipient')}
+                {!invoice.recipient_type &&
+                  t('Invoice information not recorded')}
+              </dd>
+            </div>
+            <div>
+              <dt className='text-muted-foreground'>
+                {t('Invoice recipient email')}
+              </dt>
+              <dd className='break-all'>
+                {invoice.recipient_email ||
+                  t('Invoice information not recorded')}
+              </dd>
+            </div>
+            {invoice.recipient_type !== 'individual' && (
+              <div>
+                <dt className='text-muted-foreground'>
+                  {t('Tax identification number')}
+                </dt>
+                <dd>{invoice.tax_number}</dd>
+              </div>
+            )}
+            <div>
+              <dt className='text-muted-foreground'>{t('Linked orders')}</dt>
+              <dd>{invoice.order_count}</dd>
+            </div>
             <div>
               <dt className='text-muted-foreground'>{t('Trade No.')}</dt>
               <dd className='break-all'>{invoice.trade_no}</dd>
             </div>
             <div>
               <dt className='text-muted-foreground'>
-                {t('Tax identification number')}
+                {t('Total verified payment')}
               </dt>
-              <dd>{invoice.tax_number}</dd>
-            </div>
-            <div>
-              <dt className='text-muted-foreground'>{t('Verified payment')}</dt>
               <dd>
                 {invoice.paid_cents > 0
                   ? formatPaidCents(invoice.paid_cents)
@@ -501,6 +635,9 @@ export function RechargeInvoices({
           order={{
             id: resubmit.top_up_id,
             paidCents: resubmit.paid_cents,
+            tradeNo: resubmit.trade_no,
+            recipientType: resubmit.recipient_type,
+            recipientEmail: resubmit.recipient_email,
             title: resubmit.title,
             taxNumber: resubmit.tax_number,
           }}

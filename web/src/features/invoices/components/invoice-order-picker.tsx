@@ -133,7 +133,9 @@ export function InvoiceOrderPicker({
             <Button
               variant='outline'
               size='sm'
-              onClick={() => onSelect({ id: record.id, paidCents })}
+              onClick={() =>
+                onSelect({ id: record.id, paidCents, tradeNo: record.trade_no })
+              }
             >
               {t('Select order')}
             </Button>

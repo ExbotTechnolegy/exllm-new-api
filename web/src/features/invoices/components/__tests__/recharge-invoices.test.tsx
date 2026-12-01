@@ -43,7 +43,10 @@ function renderInvoiceManagement(role: number) {
 
 afterEach(() => useAuthStore.getState().auth.setUser(null))
 
-test('a customer can choose their historical recharge and open the invoice form', async () => {
+test('a customer can switch an invoice application to personal without keeping a company tax number', async () => {
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true } })
   vi.spyOn(api, 'get').mockImplementation(async (url) => ({
     data: {
       success: true,
@@ -81,9 +84,34 @@ test('a customer can choose their historical recharge and open the invoice form'
     })
   ).toBeTruthy()
   expect(screen.getByRole('textbox', { name: 'Invoice title' })).toBeTruthy()
+  await user.type(
+    screen.getByRole('textbox', { name: 'Tax identification number' }),
+    '186ABC123456789'
+  )
+  await user.click(screen.getByRole('radio', { name: 'Individual recipient' }))
   expect(
-    screen.getByRole('textbox', { name: 'Tax identification number' })
-  ).toBeTruthy()
+    screen.queryByRole('textbox', { name: 'Tax identification number' })
+  ).toBeNull()
+  await user.type(
+    screen.getByRole('textbox', { name: 'Full name for invoice' }),
+    'Sample User'
+  )
+  await user.type(
+    screen.getByRole('textbox', { name: 'Invoice recipient email' }),
+    'recipient@example.com'
+  )
+  await user.click(
+    screen.getByRole('button', { name: 'Submit invoice request' })
+  )
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith('/api/user/topup/self/invoices', {
+      order_id: 38,
+      title: 'Sample User',
+      tax_number: '',
+      recipient_type: 'individual',
+      recipient_email: 'recipient@example.com',
+    })
+  )
 })
 
 test('finance starts with pending applications and can switch to all applications', async () => {

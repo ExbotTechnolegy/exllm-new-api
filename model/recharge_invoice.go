@@ -15,6 +15,9 @@ const (
 	InvoicePending  = "pending"
 	InvoiceReturned = "returned"
 	InvoiceIssued   = "issued"
+
+	InvoiceRecipientCompany    = "company"
+	InvoiceRecipientIndividual = "individual"
 )
 
 var (
@@ -23,14 +26,21 @@ var (
 	ErrInvoiceConflict   = errors.New("该申请的状态已变化，请刷新后重试")
 )
 
+type InvoiceApplicant struct {
+	Title          string `json:"title" gorm:"size:160;not null"`
+	TaxNumber      string `json:"tax_number" gorm:"size:32;not null"`
+	RecipientType  string `json:"recipient_type,omitempty" gorm:"size:16"`
+	RecipientEmail string `json:"recipient_email,omitempty" gorm:"size:254"`
+}
+
 type RechargeInvoice struct {
-	Id               int    `json:"id"`
-	TopUpId          int    `json:"top_up_id" gorm:"uniqueIndex;not null"`
-	UserId           int    `json:"user_id" gorm:"index;not null"`
-	TradeNo          string `json:"trade_no" gorm:"size:255;not null"`
-	PaidCents        int64  `json:"paid_cents" gorm:"not null"`
-	Title            string `json:"title" gorm:"size:160;not null"`
-	TaxNumber        string `json:"tax_number" gorm:"size:32;not null"`
+	Id        int    `json:"id"`
+	TopUpId   int    `json:"top_up_id" gorm:"uniqueIndex;not null"`
+	UserId    int    `json:"user_id" gorm:"index;not null"`
+	TradeNo   string `json:"trade_no" gorm:"size:255;not null"`
+	PaidCents int64  `json:"paid_cents" gorm:"not null"`
+	InvoiceApplicant
+	OrderCount       int    `json:"order_count" gorm:"-"`
 	Status           string `json:"status" gorm:"size:16;index;not null"`
 	Reason           string `json:"reason" gorm:"size:300"`
 	Revision         int    `json:"revision" gorm:"not null"`
@@ -89,7 +99,7 @@ func invoiceCentsMatchingOrder(order *TopUp, amount string) int64 {
 	return cents.IntPart()
 }
 
-func RequestRechargeInvoice(userID, orderID int, title, taxNumber string) error {
+func RequestRechargeInvoice(userID, orderID int, applicant InvoiceApplicant) error {
 	return DB.Transaction(func(tx *gorm.DB) error {
 		var order TopUp
 		err := lockForUpdate(tx).Where("id = ? AND user_id = ?", orderID, userID).First(&order).Error
@@ -103,7 +113,9 @@ func RequestRechargeInvoice(userID, orderID int, title, taxNumber string) error 
 		result := tx.Model(&RechargeInvoice{}).
 			Where("top_up_id = ? AND user_id = ? AND status = ?", orderID, userID, InvoiceReturned).
 			Updates(map[string]any{
-				"title": title, "tax_number": taxNumber, "status": InvoicePending, "reason": "",
+				"title": applicant.Title, "tax_number": applicant.TaxNumber,
+				"recipient_type": applicant.RecipientType, "recipient_email": applicant.RecipientEmail,
+				"status": InvoicePending, "reason": "",
 				"requested_at": now, "reviewed_at": 0, "reviewed_by": 0, "revision": gorm.Expr("revision + 1"),
 				"paid_cents": order.VerifiedPaidCents,
 			})
@@ -113,7 +125,7 @@ func RequestRechargeInvoice(userID, orderID int, title, taxNumber string) error 
 
 		invoice := RechargeInvoice{
 			TopUpId: order.Id, UserId: userID, TradeNo: order.TradeNo, PaidCents: order.VerifiedPaidCents,
-			Title: title, TaxNumber: taxNumber, Status: InvoicePending, Revision: 1, RequestedAt: now,
+			InvoiceApplicant: applicant, Status: InvoicePending, Revision: 1, RequestedAt: now,
 		}
 		result = tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "top_up_id"}}, DoNothing: true}).Create(&invoice)
 		if result.Error == nil && result.RowsAffected == 0 {
@@ -138,6 +150,9 @@ func ListRechargeInvoices(userID int, admin, pendingOnly bool, page *common.Page
 	invoices := []RechargeInvoice{}
 	err := query.Omit("pdf").Order("requested_at desc, id desc").
 		Limit(page.GetPageSize()).Offset(page.GetStartIdx()).Find(&invoices).Error
+	for i := range invoices {
+		invoices[i].OrderCount = 1
+	}
 	return invoices, total, err
 }
 

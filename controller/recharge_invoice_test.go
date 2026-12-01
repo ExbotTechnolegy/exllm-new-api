@@ -84,7 +84,7 @@ func TestRechargeInvoiceVerifiedPaymentAndState(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, history, 1)
 			assert.Equal(t, old.Id, history[0].Id)
-			require.NoError(t, model.RequestRechargeInvoice(owner.Id, old.Id, "待核实", "TEST1"))
+			require.NoError(t, model.RequestRechargeInvoice(owner.Id, old.Id, model.InvoiceApplicant{Title: "待核实", TaxNumber: "TEST1"}))
 			var historicalInvoice model.RechargeInvoice
 			require.NoError(t, db.Where("top_up_id = ?", old.Id).First(&historicalInvoice).Error)
 			assert.Zero(t, historicalInvoice.PaidCents)
@@ -101,7 +101,7 @@ func TestRechargeInvoiceVerifiedPaymentAndState(t *testing.T) {
 				PaymentMethod: "wxpay", PaymentProvider: model.PaymentProviderEpay, Amount: 100, Money: 9.90,
 			}
 			require.NoError(t, db.Create(order).Error)
-			require.ErrorIs(t, model.RequestRechargeInvoice(owner.Id, order.Id, "样例", "TEST2"), model.ErrInvoiceIneligible)
+			require.ErrorIs(t, model.RequestRechargeInvoice(owner.Id, order.Id, model.InvoiceApplicant{Title: "样例", TaxNumber: "TEST2"}), model.ErrInvoiceIneligible)
 			_, err = model.RechargeEpay(order.TradeNo, "wxpay", "0.01", "127.0.0.1")
 			require.NoError(t, err)
 			var unverified model.TopUp
@@ -109,18 +109,18 @@ func TestRechargeInvoiceVerifiedPaymentAndState(t *testing.T) {
 			assert.Zero(t, unverified.VerifiedPaidCents)
 			_, err = model.RechargeEpay(order.TradeNo, "wxpay", "9.90", "127.0.0.1")
 			require.NoError(t, err)
-			require.ErrorIs(t, model.RequestRechargeInvoice(owner.Id+1, order.Id, "他人订单", "TEST3"), gorm.ErrRecordNotFound)
-			require.NoError(t, model.RequestRechargeInvoice(owner.Id, order.Id, "样例", "TEST2"))
-			require.ErrorIs(t, model.RequestRechargeInvoice(owner.Id, order.Id, "重复", "TEST4"), model.ErrInvoiceConflict)
+			require.ErrorIs(t, model.RequestRechargeInvoice(owner.Id+1, order.Id, model.InvoiceApplicant{Title: "他人订单", TaxNumber: "TEST3"}), gorm.ErrRecordNotFound)
+			require.NoError(t, model.RequestRechargeInvoice(owner.Id, order.Id, model.InvoiceApplicant{Title: "样例", TaxNumber: "TEST2"}))
+			require.ErrorIs(t, model.RequestRechargeInvoice(owner.Id, order.Id, model.InvoiceApplicant{Title: "重复", TaxNumber: "TEST4"}), model.ErrInvoiceConflict)
 
 			var invoice model.RechargeInvoice
 			require.NoError(t, db.Where("top_up_id = ?", order.Id).First(&invoice).Error)
 			assert.EqualValues(t, 990, invoice.PaidCents)
 			require.NoError(t, model.ReviewRechargeInvoice(invoice.Id, invoice.Revision, 2, "请核对抬头", nil, model.InvoicePaymentProof{}))
-			require.NoError(t, model.RequestRechargeInvoice(owner.Id, order.Id, "更正后的抬头", "TEST2"))
+			require.NoError(t, model.RequestRechargeInvoice(owner.Id, order.Id, model.InvoiceApplicant{Title: "更正后的抬头", TaxNumber: "TEST2"}))
 			require.ErrorIs(t, model.ReviewRechargeInvoice(invoice.Id, invoice.Revision, 2, "", pdf, model.InvoicePaymentProof{}), model.ErrInvoiceConflict)
 			require.NoError(t, model.ReviewRechargeInvoice(invoice.Id, invoice.Revision+1, 2, "", pdf, model.InvoicePaymentProof{}))
-			require.ErrorIs(t, model.RequestRechargeInvoice(owner.Id, order.Id, "已开票", "TEST2"), model.ErrInvoiceConflict)
+			require.ErrorIs(t, model.RequestRechargeInvoice(owner.Id, order.Id, model.InvoiceApplicant{Title: "已开票", TaxNumber: "TEST2"}), model.ErrInvoiceConflict)
 			data, err := model.GetRechargeInvoicePDF(invoice.Id, owner.Id)
 			require.NoError(t, err)
 			assert.Equal(t, pdf, data)
@@ -160,7 +160,7 @@ func TestRechargeInvoicePDFRequiresOwnershipAndFinanceRole(t *testing.T) {
 		router.ServeHTTP(response, req)
 		return response
 	}
-	application := []byte(fmt.Sprintf(`{"order_id":%d,"title":"测试抬头","tax_number":"TEST5","paid_cents":50000}`, order.Id))
+	application := []byte(fmt.Sprintf(`{"order_id":%d,"title":"测试抬头","recipient_type":"company","recipient_email":"billing@example.com","tax_number":"913300000000000000","paid_cents":50000}`, order.Id))
 	require.Equal(t, http.StatusNotFound, run("POST", "/self/invoices", otherToken, "application/json", application).Code)
 	require.Equal(t, http.StatusOK, run("POST", "/self/invoices", ownerToken, "application/json", application).Code)
 	var invoice model.RechargeInvoice
@@ -213,8 +213,8 @@ func TestInvoiceManagementListsSeparateCustomerAndFinance(t *testing.T) {
 		{UserId: admin.Id, TradeNo: "EXAI-OTHER", Status: common.TopUpStatusSuccess, PaymentMethod: "wxpay", PaymentProvider: model.PaymentProviderEpay},
 	}
 	require.NoError(t, model.DB.Create(&orders).Error)
-	require.NoError(t, model.RequestRechargeInvoice(customer.Id, orders[1].Id, "Sample Company", "TEST1"))
-	require.NoError(t, model.RequestRechargeInvoice(admin.Id, orders[3].Id, "Other Company", "TEST2"))
+	require.NoError(t, model.RequestRechargeInvoice(customer.Id, orders[1].Id, model.InvoiceApplicant{Title: "Sample Company", TaxNumber: "TEST1"}))
+	require.NoError(t, model.RequestRechargeInvoice(admin.Id, orders[3].Id, model.InvoiceApplicant{Title: "Other Company", TaxNumber: "TEST2"}))
 	var otherInvoice model.RechargeInvoice
 	require.NoError(t, model.DB.Where("top_up_id = ?", orders[3].Id).Take(&otherInvoice).Error)
 	require.NoError(t, model.ReviewRechargeInvoice(otherInvoice.Id, otherInvoice.Revision, admin.Id, "Please check the details", nil, model.InvoicePaymentProof{}))
@@ -237,4 +237,118 @@ func TestInvoiceManagementListsSeparateCustomerAndFinance(t *testing.T) {
 	all := auditRequest(router, http.MethodGet, "/invoices", token)
 	require.Equal(t, http.StatusOK, all.Code)
 	assert.Contains(t, all.Body.String(), "EXAI-OTHER")
+}
+
+// Schema used before the recipient type and email fields were introduced.
+type invoiceBeforeRecipientDetails struct {
+	Id               int
+	TopUpId          int    `gorm:"uniqueIndex;not null"`
+	UserId           int    `gorm:"index;not null"`
+	TradeNo          string `gorm:"size:255;not null"`
+	PaidCents        int64  `gorm:"not null"`
+	Title            string `gorm:"size:160;not null"`
+	TaxNumber        string `gorm:"size:32;not null"`
+	Status           string `gorm:"size:16;index;not null"`
+	Reason           string `gorm:"size:300"`
+	Revision         int    `gorm:"not null"`
+	RequestedAt      int64  `gorm:"not null"`
+	ReviewedAt       int64
+	ReviewedBy       int
+	PaymentReference string `gorm:"size:64"`
+	PDF              []byte
+}
+
+func (invoiceBeforeRecipientDetails) TableName() string { return "recharge_invoices" }
+
+func TestRechargeInvoiceRecipientDetails(t *testing.T) {
+	previousDB := model.DB
+	previousMain, previousLog := common.MainDatabaseType(), common.LogDatabaseType()
+	t.Cleanup(func() {
+		model.DB = previousDB
+		common.SetDatabaseTypes(previousMain, previousLog)
+	})
+	for _, engine := range []struct {
+		name, env string
+		dialect   common.DatabaseType
+	}{
+		{"sqlite", "", common.DatabaseTypeSQLite},
+		{"mysql", "AUDIT_MYSQL_DSN", common.DatabaseTypeMySQL},
+		{"postgres", "AUDIT_POSTGRES_DSN", common.DatabaseTypePostgreSQL},
+	} {
+		t.Run(engine.name, func(t *testing.T) {
+			dsn := os.Getenv(engine.env)
+			if engine.env != "" && dsn == "" {
+				t.Skip("set " + engine.env + " to test the database")
+			}
+			db, _ := newAuditTestDatabase(t, engine.name, dsn)
+			model.DB = db
+			common.SetDatabaseTypes(engine.dialect, previousLog)
+			// Verify both the fresh schema and upgrading the released schema.
+			require.NoError(t, db.AutoMigrate(&model.TopUp{}, &model.RechargeInvoice{}))
+			require.NoError(t, db.Migrator().DropTable(&model.RechargeInvoice{}))
+			require.NoError(t, db.AutoMigrate(&invoiceBeforeRecipientDetails{}))
+			order := model.TopUp{UserId: 8, TradeNo: "EXAI-SYNTHETIC-38",
+				Status: common.TopUpStatusSuccess, PaymentMethod: "alipay",
+				PaymentProvider: model.PaymentProviderEpay, VerifiedPaidCents: 1290}
+			require.NoError(t, db.Create(&order).Error)
+			legacy := invoiceBeforeRecipientDetails{TopUpId: order.Id, UserId: order.UserId,
+				TradeNo: order.TradeNo, PaidCents: 1290, Title: "Legacy customer", TaxNumber: "LEGACY123",
+				Status: model.InvoiceReturned, Revision: 1, RequestedAt: 1700000000}
+			require.NoError(t, db.Create(&legacy).Error)
+			for range 2 {
+				require.NoError(t, db.AutoMigrate(&model.RechargeInvoice{}))
+			}
+
+			router := gin.New()
+			router.Use(func(c *gin.Context) { c.Set("id", order.UserId) })
+			router.GET("/invoices", ListRechargeInvoices(false))
+			router.POST("/invoices", CreateRechargeInvoice)
+
+			list := httptest.NewRecorder()
+			router.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/invoices", nil))
+			require.Equal(t, http.StatusOK, list.Code)
+			assert.Contains(t, list.Body.String(), `"title":"Legacy customer"`)
+			assert.Contains(t, list.Body.String(), `"requested_at":1700000000`)
+			assert.Contains(t, list.Body.String(), `"order_count":1`)
+			assert.NotContains(t, list.Body.String(), `"recipient_type"`)
+			assert.NotContains(t, list.Body.String(), `"recipient_email"`)
+
+			submit := func(kind, title, tax, email string) string {
+				t.Helper()
+				body, err := common.Marshal(map[string]any{
+					"order_id": order.Id, "recipient_type": kind, "title": title, "tax_number": tax,
+					"recipient_email": email, "paid_cents": 12, "order_count": 50,
+				})
+				require.NoError(t, err)
+				req := httptest.NewRequest(http.MethodPost, "/invoices", bytes.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, req)
+				return response.Body.String()
+			}
+			goodEmail := "recipient@example.com"
+			assert.Contains(t, submit("company", "Sample company", "", goodEmail), "企业税号")
+			assert.Contains(t, submit("individual", " ", "", goodEmail), "发票抬头")
+			assert.Contains(t, submit("individual", "Sample user", "", "invalid"), "接收邮箱")
+
+			require.Contains(t, submit("individual", " Sample user ", "OLD-COMPANY-TAX", " "+goodEmail+" "), `"success":true`)
+			var invoice model.RechargeInvoice
+			require.NoError(t, db.First(&invoice, legacy.Id).Error)
+			assert.Equal(t, "Sample user", invoice.Title)
+			assert.Equal(t, "individual", invoice.RecipientType)
+			assert.Equal(t, goodEmail, invoice.RecipientEmail)
+			assert.Empty(t, invoice.TaxNumber)
+			assert.EqualValues(t, 1290, invoice.PaidCents)
+
+			newOrder := model.TopUp{UserId: order.UserId, TradeNo: "EXAI-SYNTHETIC-39",
+				Status: common.TopUpStatusSuccess, PaymentMethod: "wxpay", PaymentProvider: model.PaymentProviderEpay}
+			require.NoError(t, db.Create(&newOrder).Error)
+			order.Id = newOrder.Id
+			require.Contains(t, submit("company", "Sample company", " 186abc123456789 ", goodEmail), `"success":true`)
+			var company model.RechargeInvoice
+			require.NoError(t, db.Where("top_up_id = ?", newOrder.Id).Take(&company).Error)
+			assert.Equal(t, "186ABC123456789", company.TaxNumber)
+			assert.Equal(t, goodEmail, company.RecipientEmail)
+		})
+	}
 }
