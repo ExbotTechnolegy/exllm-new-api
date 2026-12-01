@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -123,10 +124,12 @@ func GetStatus(c *gin.Context) {
 		"passkey_user_verification":   passkeySetting.UserVerification,
 		"passkey_attachment":          passkeySetting.AttachmentPreference,
 		"setup":                       constant.Setup,
-		"user_agreement_enabled":      legalSetting.UserAgreement != "",
-		"privacy_policy_enabled":      legalSetting.PrivacyPolicy != "",
+		"user_agreement_enabled":      strings.TrimSpace(legalSetting.UserAgreement) != "",
+		"privacy_policy_enabled":      strings.TrimSpace(legalSetting.PrivacyPolicy) != "",
 		"checkin_enabled":             operation_setting.GetCheckinSetting().Enabled,
 	}
+
+	data["registration_agreement_sections"] = legalSetting.RegistrationAgreementSections()
 
 	// 根据启用状态注入可选内容
 	if cs.ApiInfoEnabled {

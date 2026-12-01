@@ -729,6 +729,7 @@ function addExternalLinkAttributes(html: string, baseUrl?: string): string {
   template.innerHTML = html
 
   template.content.querySelectorAll('a[href]').forEach((link) => {
+    if (link.getAttribute('href')?.startsWith('#')) return
     if (baseUrl) {
       try {
         const url = new URL(link.getAttribute('href') ?? '', baseUrl)

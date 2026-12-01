@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { FileWarning } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { PublicLayout } from '@/components/layout'
@@ -52,8 +53,23 @@ export function LegalDocument({
   const rawContent = data?.data?.trim() ?? ''
   const hasContent = rawContent.length > 0
   const isUrl = hasContent && isHttpUrl(rawContent)
-  const contentIsHtml = hasContent && isLikelyHtml(rawContent)
+  // A Markdown document can use standalone HTML anchors for its sections.
+  const contentIsHtml =
+    hasContent &&
+    isLikelyHtml(
+      rawContent.replaceAll(/^<a id="[a-z][a-z0-9-]*"><\/a>[ \t]*$/gim, '')
+    )
   const success = data?.success ?? false
+
+  const contentRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!success || !hasContent || isUrl || contentIsHtml) return
+    const anchor = window.location.hash.slice(1)
+    const target = document.getElementById(anchor)
+    if (target && contentRef.current?.contains(target)) {
+      target.scrollIntoView()
+    }
+  }, [rawContent, success, hasContent, isUrl, contentIsHtml])
 
   if (isLoading) {
     return (
@@ -127,7 +143,10 @@ export function LegalDocument({
       {contentIsHtml ? (
         <RichContent mode='html' htmlVariant='isolated' content={rawContent} />
       ) : (
-        <div className='mx-auto max-w-4xl space-y-6 py-12'>
+        <div
+          ref={contentRef}
+          className='mx-auto max-w-4xl space-y-6 py-12 [&_[id]]:scroll-mt-24'
+        >
           <div className='space-y-2'>
             <h1 className='text-3xl font-semibold tracking-tight'>{title}</h1>
           </div>

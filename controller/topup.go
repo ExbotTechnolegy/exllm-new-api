@@ -125,8 +125,9 @@ func GetTopUpInfo(c *gin.Context) {
 }
 
 type EpayRequest struct {
-	Amount        int64  `json:"amount"`
-	PaymentMethod string `json:"payment_method"`
+	Amount                int64  `json:"amount"`
+	PaymentMethod         string `json:"payment_method"`
+	AgreedToRechargeTerms bool   `json:"agreed_to_recharge_terms"`
 }
 
 type AmountRequest struct {
@@ -272,6 +273,10 @@ func RequestEpay(c *gin.Context) {
 	err := c.ShouldBindJSON(&req)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "参数错误"})
+		return
+	}
+	if (req.PaymentMethod == "alipay" || req.PaymentMethod == "wxpay") && !req.AgreedToRechargeTerms {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "请先阅读并同意充值服务协议"})
 		return
 	}
 	if req.Amount < getMinTopup() {

@@ -43,6 +43,7 @@ export interface RegisterPayload {
   verification_code?: string
   aff_code?: string
   turnstile?: string
+  agreed_to_legal_terms?: boolean
 }
 
 export interface PasswordResetPayload {
@@ -176,6 +177,7 @@ export interface SystemStatus {
   demo_site_enabled?: boolean
   user_agreement_enabled?: boolean
   privacy_policy_enabled?: boolean
+  registration_agreement_sections?: string[]
   oauth_register_enabled?: boolean
   register_enabled?: boolean
   password_login_enabled?: boolean

@@ -191,7 +191,7 @@ export function Wallet(props: WalletProps) {
   }
 
   // Handle payment confirmation
-  const handlePaymentConfirm = async () => {
+  const handlePaymentConfirm = async (agreedToRechargeTerms: boolean) => {
     if (!selectedPaymentMethod) return
 
     const success = await dispatchSelectedPayment(
@@ -199,7 +199,8 @@ export function Wallet(props: WalletProps) {
       topupAmount,
       selectedWaffoMethodIndex,
       {
-        regular: processPayment,
+        regular: (amount, type) =>
+          processPayment(amount, type, agreedToRechargeTerms),
         waffo: processWaffoPayment,
         waffoPancake: processWaffoPancakePayment,
       }

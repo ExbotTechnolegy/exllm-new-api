@@ -25,6 +25,7 @@ import { toast } from 'sonner'
 import type { z } from 'zod'
 
 import { Dialog } from '@/components/dialog'
+import { LegalConsent } from '@/components/legal-consent'
 import { PasswordInput } from '@/components/password-input'
 import { Turnstile } from '@/components/turnstile'
 import { Button } from '@/components/ui/button'
@@ -39,7 +40,6 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { register, wechatLoginByCode } from '@/features/auth/api'
-import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
 import { registerFormSchema } from '@/features/auth/constants'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
@@ -69,7 +69,7 @@ export function SignUpForm({
   const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0)
   const legalConsentErrorMessage = t('Please agree to the legal terms first')
 
-  const { status } = useStatus()
+  const { status, loading: loadingStatus } = useStatus()
   const {
     isTurnstileEnabled,
     turnstileSiteKey,
@@ -100,9 +100,31 @@ export function SignUpForm({
 
   const emailValue = form.watch('email')
   const emailVerificationRequired = !!status?.email_verification
-  const hasUserAgreement = Boolean(status?.user_agreement_enabled)
-  const hasPrivacyPolicy = Boolean(status?.privacy_policy_enabled)
-  const requiresLegalConsent = hasUserAgreement || hasPrivacyPolicy
+  const agreementSections = status?.registration_agreement_sections ?? []
+  const legalDocuments: { href: string; label: string }[] = []
+  if (status?.user_agreement_enabled) {
+    const termsHref = agreementSections.includes('terms')
+      ? '/user-agreement#terms'
+      : '/user-agreement'
+    legalDocuments.push({ href: termsHref, label: t('Terms of Service') })
+    for (const section of [
+      { id: 'usage-policy', label: t('Usage Policy') },
+      { id: 'supported-regions', label: t('Supported Countries and Regions') },
+      { id: 'service-specific-terms', label: t('Service-Specific Terms') },
+    ]) {
+      if (agreementSections.includes(section.id)) {
+        legalDocuments.push({
+          href: `/user-agreement#${section.id}`,
+          label: section.label,
+        })
+      }
+    }
+  }
+  if (status?.privacy_policy_enabled) {
+    legalDocuments.push({ href: '/privacy-policy', label: t('Privacy Policy') })
+  }
+  const requiresLegalConsent = legalDocuments.length > 0
+  const consentPending = requiresLegalConsent && !agreedToLegal
   const oauthRegisterEnabled =
     status?.oauth_register_enabled ??
     status?.data?.oauth_register_enabled ??
@@ -125,14 +147,6 @@ export function SignUpForm({
   }, [status])
 
   useEffect(() => {
-    if (requiresLegalConsent) {
-      setAgreedToLegal(false)
-    } else {
-      setAgreedToLegal(true)
-    }
-  }, [requiresLegalConsent])
-
-  useEffect(() => {
     const aff = new URLSearchParams(window.location.search).get('aff')?.trim()
     if (aff) {
       saveAffiliateCode(aff)
@@ -140,7 +154,8 @@ export function SignUpForm({
   }, [])
 
   async function onSubmit(data: z.infer<typeof registerFormSchema>) {
-    if (requiresLegalConsent && !agreedToLegal) {
+    if (loadingStatus) return
+    if (consentPending) {
       toast.error(legalConsentErrorMessage)
       return
     }
@@ -163,6 +178,7 @@ export function SignUpForm({
     try {
       const res = await register({
         username: data.username,
+        agreed_to_legal_terms: agreedToLegal,
         password: data.password,
         email: data.email || undefined,
         verification_code: verificationCode || undefined,
@@ -193,7 +209,7 @@ export function SignUpForm({
   }
 
   const handleOpenWeChatDialog = () => {
-    if (requiresLegalConsent && !agreedToLegal) {
+    if (consentPending) {
       toast.error(legalConsentErrorMessage)
       return
     }
@@ -362,7 +378,7 @@ export function SignUpForm({
         )}
 
         <LegalConsent
-          status={status}
+          documents={legalDocuments}
           checked={agreedToLegal}
           onCheckedChange={setAgreedToLegal}
           className='mt-1'
@@ -373,9 +389,7 @@ export function SignUpForm({
           type='submit'
           className='mt-2 w-full justify-center gap-2'
           disabled={
-            isLoading ||
-            (requiresLegalConsent && !agreedToLegal) ||
-            !turnstileReady
+            isLoading || loadingStatus || consentPending || !turnstileReady
           }
         >
           {isLoading ? <Loader2 className='h-4 w-4 animate-spin' /> : null}
@@ -385,7 +399,7 @@ export function SignUpForm({
         {oauthRegisterEnabled && (
           <OAuthProviders
             status={status}
-            disabled={isLoading || (requiresLegalConsent && !agreedToLegal)}
+            disabled={isLoading || consentPending}
             onWeChatLogin={hasWeChatLogin ? handleOpenWeChatDialog : undefined}
             isWeChatLoading={isWeChatSubmitting}
             className='pt-2'
@@ -419,9 +433,7 @@ export function SignUpForm({
                 type='button'
                 onClick={handleWeChatLogin}
                 disabled={
-                  isWeChatSubmitting ||
-                  !wechatCode.trim() ||
-                  (requiresLegalConsent && !agreedToLegal)
+                  isWeChatSubmitting || !wechatCode.trim() || consentPending
                 }
                 className='gap-2'
               >

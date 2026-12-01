@@ -17,8 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Loader2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { LegalConsent } from '@/components/legal-consent'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,14 +34,14 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatLocalCurrencyAmount } from '@/lib/currency'
 
-import { DEFAULT_DISCOUNT_RATE } from '../../constants'
+import { DEFAULT_DISCOUNT_RATE, PAYMENT_TYPES } from '../../constants'
 import { formatCurrency, getPaymentIcon } from '../../lib'
 import type { PaymentMethod } from '../../types'
 
 interface PaymentConfirmDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onConfirm: () => void
+  onConfirm: (agreedToRechargeTerms: boolean) => void
   topupAmount: number
   paymentAmount: number
   paymentMethod: PaymentMethod | undefined
@@ -62,6 +64,15 @@ export function PaymentConfirmDialog({
   usdExchangeRate = 1,
 }: PaymentConfirmDialogProps) {
   const { t } = useTranslation()
+  const [agreedToRechargeTerms, setAgreedToRechargeTerms] = useState(false)
+  const requiresConsent =
+    paymentMethod?.type === PAYMENT_TYPES.ALIPAY ||
+    paymentMethod?.type === PAYMENT_TYPES.WECHAT
+  const consentPending = requiresConsent && !agreedToRechargeTerms
+
+  useEffect(() => {
+    if (!open) setAgreedToRechargeTerms(false)
+  }, [open])
   const hasDiscount = discountRate > 0 && discountRate < 1 && paymentAmount > 0
   const originalAmount = hasDiscount ? paymentAmount / discountRate : 0
   const discountAmount = hasDiscount ? originalAmount - paymentAmount : 0
@@ -141,11 +152,31 @@ export function PaymentConfirmDialog({
           </div>
         </div>
 
+        {requiresConsent && (
+          <LegalConsent
+            checked={agreedToRechargeTerms}
+            onCheckedChange={setAgreedToRechargeTerms}
+            documents={[
+              {
+                href: '/recharge-agreement.html',
+                label: t('Recharge Service Agreement'),
+              },
+            ]}
+          />
+        )}
+
         <AlertDialogFooter className='grid grid-cols-2 gap-2 sm:flex'>
           <AlertDialogCancel disabled={processing}>
             {t('Cancel')}
           </AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm} disabled={processing}>
+          <AlertDialogAction
+            onClick={() => {
+              if (!processing && !consentPending) {
+                onConfirm(agreedToRechargeTerms)
+              }
+            }}
+            disabled={processing || consentPending}
+          >
             {processing && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
             {t('Confirm Payment')}
           </AlertDialogAction>

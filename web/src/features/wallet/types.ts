@@ -184,6 +184,7 @@ export interface PaymentRequest {
   amount: number
   /** Payment method identifier */
   payment_method: string
+  agreed_to_recharge_terms?: boolean
 }
 
 /**

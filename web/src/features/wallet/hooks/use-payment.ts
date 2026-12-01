@@ -109,7 +109,11 @@ export function usePayment() {
 
   // Process payment
   const processPayment = useCallback(
-    async (topupAmount: number, paymentType: string) => {
+    async (
+      topupAmount: number,
+      paymentType: string,
+      agreedToRechargeTerms?: boolean
+    ) => {
       try {
         setProcessing(true)
 
@@ -124,6 +128,7 @@ export function usePayment() {
           : await requestPayment({
               amount,
               payment_method: paymentType,
+              agreed_to_recharge_terms: agreedToRechargeTerms,
             })
 
         if (!isApiSuccess(response)) {
