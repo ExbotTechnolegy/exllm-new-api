@@ -54,6 +54,7 @@ import {
   getPaymentMethodName,
   formatTimestamp,
 } from '../../lib/billing'
+import { RechargeInvoices, InvoiceRequestDialog } from './recharge-invoices'
 
 interface BillingHistoryDialogProps {
   open: boolean
@@ -80,6 +81,11 @@ export function BillingHistoryDialog({
     handleCompleteOrder,
   } = useBillingHistory()
 
+  const [showInvoices, setShowInvoices] = useState(false)
+  const [invoiceOrder, setInvoiceOrder] = useState<{
+    id: number
+    paidCents: number
+  } | null>(null)
   const [confirmTradeNo, setConfirmTradeNo] = useState<string | null>(null)
   const { copyToClipboard, copiedText } = useCopyToClipboard({ notify: false })
 
@@ -99,15 +105,33 @@ export function BillingHistoryDialog({
       <Dialog
         open={open}
         onOpenChange={onOpenChange}
-        title={t('Billing History')}
-        description={t(
-          'View your topup transaction records and payment history'
-        )}
+        title={
+          showInvoices
+            ? t(isAdmin ? 'Invoice requests' : 'My invoices')
+            : t('Billing History')
+        }
+        description={
+          showInvoices
+            ? undefined
+            : t('View your topup transaction records and payment history')
+        }
         contentClassName='flex max-h-[calc(100dvh-2rem)] flex-col max-sm:w-screen max-sm:max-w-none max-sm:rounded-none max-sm:p-4 sm:max-w-4xl'
         contentHeight='auto'
         bodyClassName='space-y-3'
       >
-        <div className='min-h-0 space-y-3'>
+        <div className='flex justify-end'>
+          <Button
+            variant='outline'
+            size='sm'
+            onClick={() => setShowInvoices(!showInvoices)}
+          >
+            {showInvoices
+              ? t('Billing History')
+              : t(isAdmin ? 'Invoice requests' : 'My invoices')}
+          </Button>
+        </div>
+        {showInvoices && <RechargeInvoices isAdmin={isAdmin} />}
+        <div hidden={showInvoices} className='min-h-0 space-y-3'>
           {/* Search and Filter Bar */}
           <div className='flex items-center gap-2'>
             <div className='relative flex-1'>
@@ -258,6 +282,25 @@ export function BillingHistoryDialog({
                         </div>
                       </div>
 
+                      {!isAdmin &&
+                        record.status === 'success' &&
+                        (record.payment_method === 'wxpay' ||
+                          record.payment_method === 'alipay') && (
+                          <div className='mt-4 flex justify-end'>
+                            <Button
+                              size='sm'
+                              variant='outline'
+                              onClick={() =>
+                                setInvoiceOrder({
+                                  id: record.id,
+                                  paidCents: record.verified_paid_cents ?? 0,
+                                })
+                              }
+                            >
+                              {t('Request invoice')}
+                            </Button>
+                          </div>
+                        )}
                       {/* Admin Actions */}
                       {isAdmin && record.status === 'pending' && (
                         <div className='mt-4 flex justify-end'>
@@ -314,6 +357,14 @@ export function BillingHistoryDialog({
           )}
         </div>
       </Dialog>
+
+      {invoiceOrder && (
+        <InvoiceRequestDialog
+          order={invoiceOrder}
+          close={() => setInvoiceOrder(null)}
+          onSubmitted={() => setShowInvoices(true)}
+        />
+      )}
 
       {/* Confirm Complete Order Dialog */}
       <AlertDialog

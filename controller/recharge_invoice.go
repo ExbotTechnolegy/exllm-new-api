@@ -1,0 +1,155 @@
+package controller
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+// Keep the raw upload below the default 1 MiB proxy limit.
+const maxInvoicePDFBytes = 900 * 1024
+
+var invoiceTaxNumber = regexp.MustCompile(`^[A-Z0-9]{1,32}$`)
+var invoiceMerchantReference = regexp.MustCompile(`^[A-Za-z0-9_-]{6,64}$`)
+
+func invoiceError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "未找到对应记录"})
+	case errors.Is(err, model.ErrInvoiceConflict):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, model.ErrInvoiceIneligible), errors.Is(err, model.ErrInvoiceUnverified):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "开票服务暂不可用，请稍后重试"})
+	}
+}
+
+func CreateRechargeInvoice(c *gin.Context) {
+	var req struct {
+		OrderID   int    `json:"order_id"`
+		Title     string `json:"title"`
+		TaxNumber string `json:"tax_number"`
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.ApiErrorMsg(c, "请填写开票抬头和税号")
+		return
+	}
+	req.Title = strings.TrimSpace(req.Title)
+	req.TaxNumber = strings.ToUpper(strings.TrimSpace(req.TaxNumber))
+	if req.OrderID <= 0 || req.Title == "" || utf8.RuneCountInString(req.Title) > 160 ||
+		strings.ContainsAny(req.Title, "\x00\r\n") || !invoiceTaxNumber.MatchString(req.TaxNumber) {
+		common.ApiErrorMsg(c, "请填写有效的开票抬头和税号")
+		return
+	}
+	if err := model.RequestRechargeInvoice(c.GetInt("id"), req.OrderID, req.Title, req.TaxNumber); err != nil {
+		invoiceError(c, err)
+		return
+	}
+	common.ApiSuccess(c, nil)
+}
+
+func ListRechargeInvoices(admin bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		page := common.GetPageQuery(c)
+		invoices, total, err := model.ListRechargeInvoices(c.GetInt("id"), admin, page)
+		if err != nil {
+			invoiceError(c, err)
+			return
+		}
+		page.SetTotal(int(total))
+		page.SetItems(invoices)
+		common.ApiSuccess(c, page)
+	}
+}
+
+func ReviewRechargeInvoice(issue bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, _ := strconv.Atoi(c.Param("invoice_id"))
+		revision, _ := strconv.Atoi(c.Query("revision"))
+		if id <= 0 || revision <= 0 {
+			common.ApiErrorMsg(c, "无效的申请编号或版本")
+			return
+		}
+		var pdf []byte
+		var reason string
+		var proof model.InvoicePaymentProof
+		if issue {
+			const maxFormBytes = maxInvoicePDFBytes + 8*1024
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxFormBytes)
+			if err := c.Request.ParseMultipartForm(maxFormBytes); err != nil {
+				common.ApiErrorMsg(c, "请上传不超过 900 KB 的 PDF 发票")
+				return
+			}
+			defer c.Request.MultipartForm.RemoveAll()
+			file, header, err := c.Request.FormFile("pdf")
+			if err != nil {
+				common.ApiErrorMsg(c, "请上传 PDF 发票")
+				return
+			}
+			defer file.Close()
+			contentType, _, _ := mime.ParseMediaType(header.Header.Get("Content-Type"))
+			pdfBody, err := io.ReadAll(io.LimitReader(file, maxInvoicePDFBytes+1))
+			if err != nil || len(pdfBody) > maxInvoicePDFBytes || contentType != "application/pdf" ||
+				!bytes.HasPrefix(pdfBody, []byte("%PDF-")) || !bytes.HasSuffix(bytes.TrimSpace(pdfBody), []byte("%%EOF")) {
+				common.ApiErrorMsg(c, "请上传不超过 900 KB 的 PDF 发票")
+				return
+			}
+			pdf = pdfBody
+			proof.Amount = strings.TrimSpace(c.Request.PostFormValue("paid_amount"))
+			proof.Reference = strings.TrimSpace(c.Request.PostFormValue("payment_reference"))
+			if proof.Reference != "" && !invoiceMerchantReference.MatchString(proof.Reference) {
+				common.ApiErrorMsg(c, "请填写有效的商户交易号")
+				return
+			}
+		} else {
+			var req struct {
+				Reason string `json:"reason"`
+			}
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+			if err := c.ShouldBindJSON(&req); err != nil {
+				common.ApiErrorMsg(c, "请填写退回原因")
+				return
+			}
+			reason = strings.TrimSpace(req.Reason)
+			if reason == "" || strings.ContainsRune(reason, 0) || utf8.RuneCountInString(reason) > 300 {
+				common.ApiErrorMsg(c, "退回原因须为 1 至 300 字")
+				return
+			}
+		}
+		if err := model.ReviewRechargeInvoice(id, revision, c.GetInt("id"), reason, pdf, proof); err != nil {
+			invoiceError(c, err)
+			return
+		}
+		common.ApiSuccess(c, nil)
+	}
+}
+
+func DownloadRechargeInvoice(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("invoice_id"))
+	pdf, err := model.GetRechargeInvoicePDF(id, c.GetInt("id"))
+	if err != nil {
+		invoiceError(c, err)
+		return
+	}
+	if len(pdf) == 0 {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=invoice-%d.pdf", id))
+	c.Data(http.StatusOK, "application/pdf", pdf)
+}
