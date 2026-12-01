@@ -645,7 +645,11 @@
   
 </li>
       
-        <li class="md-nav__item">
+        <li class="md-nav__item"><a class="md-nav__link" href="#cursor">Cursor</a></li>
+<li class="md-nav__item"><a class="md-nav__link" href="#trae">TRAE</a></li>
+<li class="md-nav__item"><a class="md-nav__link" href="#openclaw">OpenClaw</a></li>
+<li class="md-nav__item"><a class="md-nav__link" href="#hermes-agent">Hermes Agent</a></li>
+<li class="md-nav__item">
   <a href="#_4" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -975,7 +979,11 @@
   
 </li>
       
-        <li class="md-nav__item">
+        <li class="md-nav__item"><a class="md-nav__link" href="#cursor">Cursor</a></li>
+<li class="md-nav__item"><a class="md-nav__link" href="#trae">TRAE</a></li>
+<li class="md-nav__item"><a class="md-nav__link" href="#openclaw">OpenClaw</a></li>
+<li class="md-nav__item"><a class="md-nav__link" href="#hermes-agent">Hermes Agent</a></li>
+<li class="md-nav__item">
   <a href="#_4" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1021,13 +1029,14 @@
 <li>API Key 填个人 Key。</li>
 <li>模型填 <code>gpt-5.6-sol</code>。</li>
 </ol>
+<p>以下兼容客户端以 gpt 分组的 gpt-5.6-sol 为例。先在模型广场核对该分组支持 Chat Completions，再到控制台「API 密钥」创建同组个人 Key。如果换模型，请同时替换示例中的模型 ID。</p>
 <h2 id="opencode">OpenCode<a class="headerlink" href="#opencode" title="Permanent link">&para;</a></h2>
-<p>使用 <code>@ai-sdk/openai-compatible</code>，配置示例：</p>
+<p>在项目根目录的 <code>opencode.json</code> 中配置提供商。使用 <code>@ai-sdk/openai-compatible</code>，配置示例：</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">{</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="nt">"provider"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">    </span><span class="nt">"exbot"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">      </span><span class="nt">"npm"</span><span class="p">:</span><span class="w"> </span><span class="s2">"@ai-sdk/openai-compatible"</span><span class="p">,</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">      </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"EXBOT AI"</span><span class="p">,</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">      </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"EXAI"</span><span class="p">,</span>
 <a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">      </span><span class="nt">"options"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">        </span><span class="nt">"baseURL"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://ai.exrobottech.com/v1"</span><span class="p">,</span>
 <a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">        </span><span class="nt">"apiKey"</span><span class="p">:</span><span class="w"> </span><span class="s2">"{env:EXBOT_API_KEY}"</span>
@@ -1043,6 +1052,35 @@
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">EXBOT_API_KEY</span><span class="o">=</span><span class="s2">"&lt;个人Key&gt;"</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>opencode<span class="w"> </span>run<span class="w"> </span>-m<span class="w"> </span>exbot/gpt-5.6-sol<span class="w"> </span><span class="s2">"只回复 ok"</span>
 </code></pre></div>
+<h2 id="cursor">Cursor</h2>
+<ol><li>打开 Cursor Settings → Models，展开 OpenAI API Key。</li><li>先启用 Override OpenAI Base URL，填 https://ai.exrobottech.com/v1，再粘贴 EXAI 个人 Key 并启用。</li><li>添加同组支持聊天的模型 ID，在新聊天的模型菜单中手动选中它。自带 Key 可用的功能以 Cursor 的模型选择器为准。</li></ol>
+<p><a href="https://cursor.com/help/models-and-usage/api-keys">Cursor 官方说明</a></p>
+<h2 id="trae">TRAE</h2>
+<ol><li>打开 TRAE IDE 的模型菜单，进入模型管理，选择添加自定义模型。</li><li>选择允许自定义地址的 OpenAI 兼容提供商，Base URL 填 https://ai.exrobottech.com/v1，API Key 填 EXAI 个人 Key。</li><li>模型名填所选分组中的聊天模型 ID，保存后在对话的模型菜单中选中它。若没有自定义地址字段，请先更新 IDE。</li></ol>
+<p><a href="https://www.trae.ai/changelog">TRAE 官方说明</a></p>
+<h2 id="openclaw">OpenClaw</h2>
+<ol><li>在运行 OpenClaw 网关的环境中设置 EXBOT_API_KEY 为 EXAI 个人 Key。</li><li>将下方配置合并到 ~/.openclaw/openclaw.json，保留原有 providers 和其他设置。</li><li>重启网关，在新会话中输入 /model exai/gpt-5.6-sol 选择模型。</li></ol>
+<pre><code>{
+  &quot;models&quot;: {
+    &quot;providers&quot;: {
+      &quot;exai&quot;: {
+        &quot;baseUrl&quot;: &quot;https://ai.exrobottech.com/v1&quot;,
+        &quot;apiKey&quot;: &quot;${EXBOT_API_KEY}&quot;,
+        &quot;api&quot;: &quot;openai-completions&quot;,
+        &quot;models&quot;: [
+          {
+            &quot;id&quot;: &quot;gpt-5.6-sol&quot;,
+            &quot;name&quot;: &quot;GPT-5.6 Sol&quot;
+          }
+        ]
+      }
+    }
+  }
+}</code></pre>
+<p><a href="https://docs.openclaw.ai/gateway/config-tools/custom-providers">OpenClaw 官方说明</a></p>
+<h2 id="hermes-agent">Hermes Agent</h2>
+<ol><li>退出当前 Hermes 对话，在终端运行 hermes model，选择 Custom endpoint。</li><li>API base URL 填 https://ai.exrobottech.com/v1，API key 填 EXAI 个人 Key，Model name 填同组聊天模型 ID。若提示选择协议，选 Chat Completions。</li><li>保存后运行 hermes 开始新会话。</li></ol>
+<p><a href="https://hermes-agent.nousresearch.com/docs/integrations/providers">Hermes Agent 官方说明</a></p>
 <h2 id="_4">其他客户端<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
 <p>任何支持 OpenAI API 的客户端都可以使用同一组 Base URL 和 Key。部分 Codex 专属模型可能只接受 Responses 协议，遇到模型不支持时请改用 Codex CLI。</p>
 
