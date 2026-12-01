@@ -1,1 +1,0 @@
-import{_ as d,o as a,c as e,a4 as r}from"./chunks/framework.BVUC0Dng.js";const b=JSON.parse('{"title":"常见问题","description":"","frontmatter":{},"headers":[],"relativePath":"faq/index.md","filePath":"faq/index.md"}'),h={name:"faq/index.md"};function o(i,t,l,n,c,s){return a(),e("div",null,[...t[0]||(t[0]=[r("",9)])])}const f=d(h,[["render",o]]);export{b as __pageData,f as default};
