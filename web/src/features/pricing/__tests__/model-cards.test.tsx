@@ -38,6 +38,9 @@ import {
 import { CachedPriceCell } from '../components/cached-price-cell'
 import { ModelCard } from '../components/model-card'
 import { ModelCardGrid } from '../components/model-card-grid'
+import { PricingSidebar } from '../components/pricing-sidebar'
+import { FILTER_ALL } from '../constants'
+import { filterByGroup } from '../lib/filters'
 import type { PricingModel } from '../types'
 
 function pricingModel(overrides: Partial<PricingModel> = {}): PricingModel {
@@ -180,6 +183,55 @@ describe('model cards', () => {
     })
     expect(statusStrip).toHaveClass('gap-px')
     expect(statusStrip).not.toHaveClass('justify-between')
+  })
+
+  it('shows a configured group name while filtering by its internal ID', async () => {
+    const group = 'codex-plus'
+    const displayName = 'codex-满血不降智'
+    const groupLabels = { [group]: displayName }
+    const model = pricingModel({
+      enable_groups: [group],
+      group_labels: groupLabels,
+    })
+    const models = [model, pricingModel({ id: 2, model_name: 'other-model' })]
+    const onGroupChange = vi.fn<(value: string) => void>()
+    const noop = () => {}
+
+    render(
+      <>
+        <PricingSidebar
+          quotaTypeFilter={FILTER_ALL}
+          endpointTypeFilter={FILTER_ALL}
+          vendorFilter={FILTER_ALL}
+          groupFilter={FILTER_ALL}
+          tagFilter={FILTER_ALL}
+          onQuotaTypeChange={noop}
+          onEndpointTypeChange={noop}
+          onVendorChange={noop}
+          onGroupChange={onGroupChange}
+          onTagChange={noop}
+          vendors={[]}
+          groups={[group]}
+          groupLabels={groupLabels}
+          groupRatios={{ [group]: 0.096 }}
+          tags={[]}
+          models={models}
+          hasActiveFilters={false}
+          onClearFilters={noop}
+        />
+        <ModelCard model={model} onClick={noop} />
+      </>
+    )
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /codex-满血不降智/ })
+    )
+    expect(onGroupChange).toHaveBeenCalledWith(group)
+    expect(filterByGroup(models, onGroupChange.mock.calls[0][0])).toEqual([
+      model,
+    ])
+    expect(screen.getAllByText(displayName)).toHaveLength(2)
+    expect(screen.queryByText(group)).not.toBeInTheDocument()
   })
 
   it('keeps group, endpoint and tag overflow counts with their own metadata', () => {
