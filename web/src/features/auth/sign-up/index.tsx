@@ -17,13 +17,22 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Button } from '@/components/ui/button'
+import { useStatus } from '@/hooks/use-status'
+
 import { AuthLayout } from '../auth-layout'
+import { PhoneSMSForm } from '../components/phone-sms-form'
 import { SignUpForm } from './components/sign-up-form'
 
 export function SignUp() {
   const { t } = useTranslation()
+  const { status } = useStatus()
+  const [showOtherMethods, setShowOtherMethods] = useState(false)
+  const phoneRegistrationAvailable = status?.phone_register_enabled === true
+  const showPhoneRegistration = phoneRegistrationAvailable && !showOtherMethods
 
   return (
     <AuthLayout>
@@ -44,7 +53,21 @@ export function SignUp() {
           </p>
         </div>
 
-        <SignUpForm />
+        {showPhoneRegistration ? <PhoneSMSForm registration /> : <SignUpForm />}
+        {phoneRegistrationAvailable && (
+          <Button
+            type='button'
+            variant='outline'
+            className='w-full'
+            onClick={() => setShowOtherMethods((shown) => !shown)}
+          >
+            {t(
+              showPhoneRegistration
+                ? 'Other sign-up methods'
+                : 'Sign up with phone number'
+            )}
+          </Button>
+        )}
       </div>
     </AuthLayout>
   )

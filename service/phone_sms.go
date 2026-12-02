@@ -66,6 +66,10 @@ func PhoneSMSEnabled() bool {
 		common.RedisEnabled && common.RDB != nil
 }
 
+func PhoneRegistrationEnabled() bool {
+	return os.Getenv("EXAI_PHONE_REGISTER_ENABLED") == "true" && PhoneSMSEnabled()
+}
+
 type PhoneSMSVerification struct {
 	Subject          string `json:"subject"`
 	LoginUserID      int    `json:"login_user_id,omitempty"`
@@ -157,7 +161,7 @@ func StartPhoneSMS(ctx context.Context, rawPhone, intent, ip string, identity Au
 	verification := PhoneSMSVerification{Subject: subject}
 	if intent == model.AuthFlowIntentBind {
 		template = "100004"
-	} else {
+	} else if intent == model.AuthFlowIntentLogin {
 		var claim model.ExternalIdentityClaim
 		err := model.DB.Where("provider = ? AND subject = ?", PhoneBindingProvider, subject).First(&claim).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {

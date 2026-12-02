@@ -49,6 +49,7 @@ import { registerFormSchema } from '@/features/auth/constants'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
 import { useEmailVerification } from '@/features/auth/hooks/use-email-verification'
 import { useTurnstile } from '@/features/auth/hooks/use-turnstile'
+import { getRegistrationLegalDocuments } from '@/features/auth/lib/registration-legal'
 import {
   getAffiliateCode,
   saveAffiliateCode,
@@ -109,29 +110,7 @@ export function SignUpForm({
 
   const emailValue = form.watch('email')
   const emailVerificationRequired = !!status?.email_verification
-  const agreementSections = status?.registration_agreement_sections ?? []
-  const legalDocuments: { href: string; label: string }[] = []
-  if (status?.user_agreement_enabled) {
-    const termsHref = agreementSections.includes('terms')
-      ? '/user-agreement#terms'
-      : '/user-agreement'
-    legalDocuments.push({ href: termsHref, label: t('Terms of Service') })
-    for (const section of [
-      { id: 'usage-policy', label: t('Usage Policy') },
-      { id: 'supported-regions', label: t('Supported Countries and Regions') },
-      { id: 'service-specific-terms', label: t('Service-Specific Terms') },
-    ]) {
-      if (agreementSections.includes(section.id)) {
-        legalDocuments.push({
-          href: `/user-agreement#${section.id}`,
-          label: section.label,
-        })
-      }
-    }
-  }
-  if (status?.privacy_policy_enabled) {
-    legalDocuments.push({ href: '/privacy-policy', label: t('Privacy Policy') })
-  }
+  const legalDocuments = getRegistrationLegalDocuments(status, t)
   const requiresLegalConsent = legalDocuments.length > 0
   const consentPending = requiresLegalConsent && !agreedToLegal
   const oauthRegisterEnabled =

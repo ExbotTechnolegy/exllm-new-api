@@ -55,6 +55,15 @@ func PhoneLogin(c *gin.Context) {
 		return
 	}
 	if proof.LoginUserID <= 0 || proof.LoginAuthVersion <= 0 {
+		if common.RegisterEnabled && service.PhoneRegistrationEnabled() {
+			var count int64
+			err := model.DB.Model(&model.ExternalIdentityClaim{}).
+				Where("provider = ? AND subject = ?", service.PhoneBindingProvider, proof.Subject).Count(&count).Error
+			if err == nil && count == 0 {
+				common.ApiErrorT(c, "This phone number is not registered. Sign up first.")
+				return
+			}
+		}
 		writePhoneSMSError(c, service.ErrPhoneSMSInvalid)
 		return
 	}

@@ -134,6 +134,7 @@ export interface SystemStatus {
     register_enabled?: boolean
     password_login_enabled?: boolean
   phone_login_enabled?: boolean
+  phone_register_enabled?: boolean
     password_login_encryption_enabled?: boolean
     password_register_enabled?: boolean
     custom_oauth_providers?: CustomOAuthProviderInfo[]
@@ -183,6 +184,7 @@ export interface SystemStatus {
   register_enabled?: boolean
   password_login_enabled?: boolean
   phone_login_enabled?: boolean
+  phone_register_enabled?: boolean
   password_login_encryption_enabled?: boolean
   password_register_enabled?: boolean
   custom_oauth_providers?: CustomOAuthProviderInfo[]

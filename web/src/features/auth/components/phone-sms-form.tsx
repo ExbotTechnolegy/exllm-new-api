@@ -19,21 +19,26 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
+import { LegalConsent } from '@/components/legal-consent'
 import { Turnstile } from '@/components/turnstile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { AccountSecurityResult } from '@/features/profile/types'
 import { useAccountSecurity } from '@/features/security/hooks/use-account-security'
+import { useStatus } from '@/hooks/use-status'
 import { api } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { useAuthRedirect } from '../hooks/use-auth-redirect'
 import { useTurnstile } from '../hooks/use-turnstile'
+import { getRegistrationLegalDocuments } from '../lib/registration-legal'
+import { getAffiliateCode } from '../lib/storage'
 import { SecureVerificationDialog } from '../secure-verification/components/secure-verification-dialog'
-import type { LoginResponse } from '../types'
+import type { ApiResponse, LoginResponse } from '../types'
 
 interface PhoneSMSStart extends AccountSecurityResult {
   flow_token: string
@@ -42,11 +47,13 @@ interface PhoneSMSStart extends AccountSecurityResult {
 
 export function PhoneSMSForm(props: {
   binding?: boolean
+  registration?: boolean
   redirectTo?: string
 }) {
   const { t } = useTranslation()
   const phoneId = useId()
   const codeId = useId()
+  const [agreed, setAgreed] = useState(false)
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
   const [flowToken, setFlowToken] = useState('')
@@ -55,7 +62,13 @@ export function PhoneSMSForm(props: {
   const [captchaKey, setCaptchaKey] = useState(0)
   const security = useAccountSecurity()
   const captcha = useTurnstile()
-  const { handleLoginResult } = useAuthRedirect()
+  const { handleLoginResult, redirectToLogin } = useAuthRedirect()
+  const { status } = useStatus()
+  const legalDocuments = props.registration
+    ? getRegistrationLegalDocuments(status, t)
+    : []
+  const consentPending = legalDocuments.length > 0 && !agreed
+
   const binding = useQuery({
     queryKey: ['exai-phone-binding', security.sessionKey],
     enabled: Boolean(props.binding),
@@ -72,12 +85,26 @@ export function PhoneSMSForm(props: {
   }, [cooldown])
 
   const validPhone = /^(?:\+86)?1[3-9][0-9]{9}$/.test(phone.trim())
-  const endpoint = props.binding
-    ? '/api/user/self/phone'
-    : '/api/user/login/phone'
+  let endpoint = '/api/user/login/phone'
+  let submitLabel = 'Sign in'
+  if (props.binding) {
+    endpoint = '/api/user/self/phone'
+    submitLabel = 'Bind'
+  } else if (props.registration) {
+    endpoint = '/api/user/register/phone'
+    submitLabel = 'Create an account'
+  }
 
   async function send() {
-    if (!validPhone || busy || security.pending || cooldown > 0) return
+    if (
+      !validPhone ||
+      busy ||
+      security.pending ||
+      cooldown > 0 ||
+      consentPending
+    ) {
+      return
+    }
     setCode('')
     setFlowToken('')
     setBusy(true)
@@ -112,7 +139,9 @@ export function PhoneSMSForm(props: {
         }
         const response = await api.post(
           `${endpoint}/send`,
-          { phone },
+          props.registration
+            ? { phone, agreed_to_legal_terms: agreed }
+            : { phone },
           {
             params: { turnstile },
             skipAuthRefresh: true,
@@ -134,7 +163,7 @@ export function PhoneSMSForm(props: {
 
   async function finish(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !flowToken || !/^[0-9]{6}$/.test(code)) return
+    if (busy || consentPending || !flowToken || !/^[0-9]{6}$/.test(code)) return
     setBusy(true)
     const payload = { phone, code, flow_token: flowToken }
     try {
@@ -153,6 +182,19 @@ export function PhoneSMSForm(props: {
           void binding.refetch()
           return response.data as AccountSecurityResult & { bound: boolean }
         })
+      } else if (props.registration) {
+        const response = await api.post<ApiResponse>(
+          endpoint,
+          {
+            ...payload,
+            agreed_to_legal_terms: agreed,
+            aff_code: getAffiliateCode(),
+          },
+          { skipAuthRefresh: true, skipBusinessError: true }
+        )
+        requireServerSuccess(response.data)
+        toast.success(t('Account created! Please sign in'))
+        redirectToLogin()
       } else {
         const response = requireServerSuccess(
           (
@@ -224,18 +266,28 @@ export function PhoneSMSForm(props: {
             <Button
               type='button'
               variant='outline'
-              disabled={busy || !validPhone || cooldown > 0}
+              disabled={busy || !validPhone || cooldown > 0 || consentPending}
               onClick={() => void send()}
             >
               {t('Send code')}
             </Button>
           </div>
         </div>
+        {props.registration && (
+          <LegalConsent
+            documents={legalDocuments}
+            checked={agreed}
+            onCheckedChange={setAgreed}
+          />
+        )}
         <Button
+          type='submit'
           className='w-full'
-          disabled={busy || !flowToken || !/^[0-9]{6}$/.test(code)}
+          disabled={
+            busy || consentPending || !flowToken || !/^[0-9]{6}$/.test(code)
+          }
         >
-          {t(props.binding ? 'Bind' : 'Sign in')}
+          {t(submitLabel)}
         </Button>
       </form>
       {props.binding && security.showVerification && (

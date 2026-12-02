@@ -32,7 +32,9 @@ export function SignIn() {
   const { t } = useTranslation()
   const { redirect } = useSearch({ from: '/(auth)/sign-in' })
   const { status } = useStatus()
-  const [phoneLogin, setPhoneLogin] = useState(false)
+  const [showOtherMethods, setShowOtherMethods] = useState(false)
+  const phoneLoginAvailable = status?.phone_login_enabled === true
+  const showPhoneLogin = phoneLoginAvailable && !showOtherMethods
 
   return (
     <AuthLayout>
@@ -56,19 +58,23 @@ export function SignIn() {
             )}
         </div>
 
-        {status?.phone_login_enabled && phoneLogin ? (
+        {showPhoneLogin ? (
           <PhoneSMSForm redirectTo={redirect} />
         ) : (
           <UserAuthForm redirectTo={redirect} />
         )}
-        {status?.phone_login_enabled && (
+        {phoneLoginAvailable && (
           <Button
             type='button'
             variant='outline'
             className='w-full'
-            onClick={() => setPhoneLogin((selected) => !selected)}
+            onClick={() => setShowOtherMethods((shown) => !shown)}
           >
-            {t(phoneLogin ? 'Back' : 'Sign in with phone number')}
+            {t(
+              showPhoneLogin
+                ? 'Other sign-in methods'
+                : 'Sign in with phone number'
+            )}
           </Button>
         )}
 

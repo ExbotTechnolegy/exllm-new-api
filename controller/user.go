@@ -233,10 +233,7 @@ func Register(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	common.OptionMapRWMutex.RLock()
-	requiresConsent := system_setting.GetLegalSettings().RequiresRegistrationConsent()
-	common.OptionMapRWMutex.RUnlock()
-	if requiresConsent && !request.AgreedToLegalTerms {
+	if registrationConsentRequired() && !request.AgreedToLegalTerms {
 		common.ApiErrorI18n(c, i18n.MsgUserConsentRequired)
 		return
 	}
@@ -312,27 +309,11 @@ func Register(c *gin.Context) {
 	}
 	// 生成默认令牌
 	if constant.GenerateDefaultToken {
-		key, err := common.GenerateKey()
+		token, err := newRegistrationToken(c, &insertedUser)
 		if err != nil {
 			common.ApiErrorT(c, "Failed to generate default token")
 			common.SysLog(common.LogText("failed to generate token key: %s", err.Error()))
 			return
-		}
-		// 生成默认令牌
-		token := model.Token{
-			UserId:             insertedUser.Id, // 使用插入后的用户ID
-			Name:               i18n.T(c, i18n.MsgUserDefaultTokenName, map[string]any{"Username": cleanUser.Username}),
-			Key:                key,
-			CreatedTime:        common.GetTimestamp(),
-			AccessedTime:       common.GetTimestamp(),
-			ExpiredTime:        -1,     // 永不过期
-			RemainQuota:        500000, // 示例额度
-			UnlimitedQuota:     true,
-			ModelLimitsEnabled: false,
-		}
-		token.AllowUserQuotaQuery = true
-		if setting.DefaultUseAutoGroup {
-			token.Group = "auto"
 		}
 		if err := token.Insert(); err != nil {
 			common.ApiErrorT(c, "Failed to create default token")
@@ -345,6 +326,34 @@ func Register(c *gin.Context) {
 		"message": "",
 	})
 	return
+}
+
+func registrationConsentRequired() bool {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return system_setting.GetLegalSettings().RequiresRegistrationConsent()
+}
+
+func newRegistrationToken(c *gin.Context, user *model.User) (*model.Token, error) {
+	key, err := common.GenerateKey()
+	if err != nil {
+		return nil, err
+	}
+	token := &model.Token{
+		UserId:              user.Id,
+		Name:                i18n.T(c, i18n.MsgUserDefaultTokenName, map[string]any{"Username": user.Username}),
+		Key:                 key,
+		CreatedTime:         common.GetTimestamp(),
+		AccessedTime:        common.GetTimestamp(),
+		ExpiredTime:         -1,
+		RemainQuota:         500000,
+		UnlimitedQuota:      true,
+		AllowUserQuotaQuery: true,
+	}
+	if setting.DefaultUseAutoGroup {
+		token.Group = "auto"
+	}
+	return token, nil
 }
 
 func GetAllUsers(c *gin.Context) {
