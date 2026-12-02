@@ -46,7 +46,7 @@ import {
   CardStaggerContainer,
   CardStaggerItem,
 } from '@/components/page-transition'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
 import { fetchTokenKey, getApiKeys } from '@/features/keys/api'
 import type { ApiKey } from '@/features/keys/types'
@@ -644,6 +644,13 @@ export function OverviewDashboard() {
             {t('Setup guide')}
           </Button>
         )}
+        <a
+          href='/docs/'
+          className={buttonVariants({ variant: 'outline', size: 'sm' })}
+        >
+          <BookOpen data-icon='inline-start' aria-hidden='true' />
+          {t('Quick tutorial')}
+        </a>
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
         <div className='flex flex-col gap-4'>
