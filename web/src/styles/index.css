@@ -123,6 +123,22 @@ For commercial licensing, please contact support@quantumnous.com
   }
 }
 
+/* Text links can also contain labels styled by a parent hover group. */
+:where(a[href], a[href] .group-hover\:underline, a[href] .hover\:underline) {
+  text-decoration-line: none;
+}
+
+:where(a.underline, a.hover\:underline):hover {
+  opacity: .8;
+}
+
+@layer base {
+  a[href]:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
 /* Vercel Geist-style skeleton shimmer */
 .skeleton-shimmer {
   background: linear-gradient(
