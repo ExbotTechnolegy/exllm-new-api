@@ -51,8 +51,7 @@
     content: "";
     grid-area: 1 / 1;
     background:
-      linear-gradient(var(--exbot-accent), var(--exbot-accent)) 3rem calc(50% + 2.75rem) / 72px 4px no-repeat,
-      url("/exai-wordmark-light.svg?v=exai-full") 3rem center / min(56%, 180px) auto no-repeat,
+      url("/exai-building.png") 50% 100% / 108% auto no-repeat,
       repeating-linear-gradient(135deg, transparent 0 39px, #ffffff0d 40px 41px),
       #20252d;
   }
