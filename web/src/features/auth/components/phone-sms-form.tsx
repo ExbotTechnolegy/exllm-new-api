@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -47,6 +46,7 @@ interface PhoneSMSStart extends AccountSecurityResult {
 
 export function PhoneSMSForm(props: {
   binding?: boolean
+  onBound?: () => void
   registration?: boolean
   redirectTo?: string
 }) {
@@ -68,15 +68,6 @@ export function PhoneSMSForm(props: {
     ? getRegistrationLegalDocuments(status, t)
     : []
   const consentPending = legalDocuments.length > 0 && !agreed
-
-  const binding = useQuery({
-    queryKey: ['exai-phone-binding', security.sessionKey],
-    enabled: Boolean(props.binding),
-    queryFn: async ({ signal }) =>
-      requireServerSuccess(
-        (await api.get('/api/user/self/phone', { signal })).data
-      ).data as { bound: boolean },
-  })
 
   useEffect(() => {
     if (cooldown === 0) return
@@ -168,7 +159,7 @@ export function PhoneSMSForm(props: {
     const payload = { phone, code, flow_token: flowToken }
     try {
       if (props.binding) {
-        await security.run(async (signal) => {
+        const bound = await security.run(async (signal) => {
           const response = requireServerSuccess(
             (
               await api.post(endpoint, payload, {
@@ -177,11 +168,11 @@ export function PhoneSMSForm(props: {
               })
             ).data
           )
-          setFlowToken('')
-          setCode('')
-          void binding.refetch()
           return response.data as AccountSecurityResult & { bound: boolean }
         })
+        if (bound?.bound) {
+          props.onBound?.()
+        }
       } else if (props.registration) {
         const response = await api.post<ApiResponse>(
           endpoint,
@@ -213,15 +204,6 @@ export function PhoneSMSForm(props: {
     } finally {
       setBusy(false)
     }
-  }
-
-  if (props.binding && (!binding.data || binding.data.bound)) {
-    return (
-      <p className='text-muted-foreground text-sm'>
-        {t('Phone number')}
-        {binding.data?.bound ? ` · ${t('Bound')}` : ''}
-      </p>
-    )
   }
 
   return (

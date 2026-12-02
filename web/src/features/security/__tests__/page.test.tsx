@@ -111,12 +111,13 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function renderPage(path = '/security') {
+async function renderPage(path = '/security', phoneLoginEnabled = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   client.setQueryData(['status'], {
     checkin_enabled: false,
+    phone_login_enabled: phoneLoginEnabled,
     wechat_login: true,
     github_oauth: true,
     oidc_enabled: true,
@@ -205,6 +206,56 @@ describe('security page migration', () => {
       )
     ).toBeVisible()
   })
+
+  it.each([
+    { role: 1, canBind: true },
+    { role: 100, canBind: false },
+  ])(
+    'shows the phone binding row for role $role with the appropriate action',
+    async ({ role, canBind }) => {
+      const get = vi.mocked(api.get).getMockImplementation()
+      if (!get) throw new Error('Missing account security API fixture')
+      vi.mocked(api.get).mockImplementation(async (url, ...args) => {
+        if (url === '/api/user/self') {
+          return { data: { success: true, data: { ...profile, role } } }
+        }
+        if (url === '/api/user/self/phone') {
+          return { data: { success: true, data: { bound: false } } }
+        }
+        return get(url, ...args)
+      })
+      const user = userEvent.setup()
+      await renderPage('/security', true)
+      const bindings = await screen.findByRole('list', {
+        name: 'Account Bindings',
+      })
+      expect(within(bindings).getByText('Phone number')).toBeVisible()
+      if (canBind) {
+        const button = within(bindings).getByRole('button', {
+          name: 'Bind phone number',
+        })
+        await waitFor(() => expect(button).toBeEnabled())
+        await user.click(button)
+        expect(
+          await screen.findByRole('textbox', { name: 'Phone number (+86)' })
+        ).toBeVisible()
+        expect(screen.getByRole('button', { name: 'Send code' })).toBeDisabled()
+      } else {
+        expect(
+          within(bindings).getByText(
+            'Phone binding is only available for customer accounts.'
+          )
+        ).toBeVisible()
+        expect(
+          within(bindings).queryByRole('button', { name: 'Bind phone number' })
+        ).not.toBeInTheDocument()
+        expect(api.get).not.toHaveBeenCalledWith(
+          '/api/user/self/phone',
+          expect.anything()
+        )
+      }
+    }
+  )
 
   it('built-in and custom bindings share one compact responsive grid', async () => {
     await renderPage()

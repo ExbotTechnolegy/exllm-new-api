@@ -16,7 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Mail, Shield, Send, Link2, Unlink } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Mail, Smartphone, Shield, Send, Link2, Unlink } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -31,6 +32,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { createOAuthAuthorization } from '@/features/auth/api'
+import { PhoneSMSForm } from '@/features/auth/components/phone-sms-form'
 import {
   openOAuthPopup,
   type OAuthPopupExchange,
@@ -44,7 +46,6 @@ import type {
   AccountSecurityResult,
 } from '@/features/profile/types'
 import { useDialogs } from '@/hooks/use-dialog'
-import { PhoneSMSForm } from '@/features/auth/components/phone-sms-form'
 import { useStatus } from '@/hooks/use-status'
 import { api } from '@/lib/api'
 import {
@@ -52,11 +53,13 @@ import {
   indexCustomOAuthBindings,
   type CustomOAuthBinding,
 } from '@/lib/oauth'
+import { ROLE } from '@/lib/roles'
 import {
   AuthOperationError,
   authRequestOptions,
   authResult,
 } from '@/lib/secure-verification'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { useAccountSecurity } from '../hooks/use-account-security'
 import { EmailBindDialog } from './dialogs/email-bind-dialog'
@@ -71,7 +74,7 @@ interface AccountBindingsProps {
   onUpdate: () => void
 }
 
-type DialogKey = 'email' | 'wechat'
+type DialogKey = 'email' | 'wechat' | 'phone'
 
 type PreparedOAuthBinding = AccountSecurityResult & {
   provider: string
@@ -88,6 +91,17 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
     null
   )
   const security = useAccountSecurity()
+  const phoneAvailable = status?.phone_login_enabled === true
+  const canBindPhone = profile?.role === ROLE.USER
+  const phoneBinding = useQuery({
+    queryKey: ['exai-phone-binding', security.sessionKey],
+    enabled: phoneAvailable && canBindPhone,
+    queryFn: async ({ signal }) =>
+      requireServerSuccess(
+        (await api.get('/api/user/self/phone', { signal })).data
+      ).data as { bound: boolean },
+  })
+  const phoneBound = phoneBinding.data?.bound === true
   const unbinding = security.pending
   const [preparedBinding, setPreparedBinding] =
     useState<PreparedOAuthBinding | null>(null)
@@ -230,6 +244,19 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
 
   if (!profile || !status || loading) return null
 
+  let phoneBindingLabel = t('Not bound')
+  if (!canBindPhone) {
+    phoneBindingLabel = t(
+      'Phone binding is only available for customer accounts.'
+    )
+  } else if (phoneBinding.isError) {
+    phoneBindingLabel = t('Unavailable')
+  } else if (!phoneBinding.data) {
+    phoneBindingLabel = t('Loading')
+  } else if (phoneBound) {
+    phoneBindingLabel = t('Bound')
+  }
+
   const bindings: BindingItem[] = [
     {
       id: 'email',
@@ -239,6 +266,15 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
       isBound: Boolean(profile.email),
       isEnabled: true,
       onBind: () => dialogs.open('email'),
+    },
+    {
+      id: 'phone',
+      label: t('Phone number'),
+      icon: Smartphone,
+      value: phoneBindingLabel,
+      isBound: phoneBound,
+      isEnabled: phoneAvailable,
+      onBind: () => dialogs.open('phone'),
     },
     {
       id: 'wechat',
@@ -323,11 +359,14 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
         className='grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'
       >
         {bindings.map((binding) => {
+          const isPhone = binding.id === 'phone'
           let actionLabel = t('Bind')
           if (binding.isBound && binding.id === 'email') {
             actionLabel = t('Change')
           } else if (binding.isBound) {
             actionLabel = t('Bound')
+          } else if (isPhone) {
+            actionLabel = t('Bind phone number')
           }
 
           return (
@@ -347,7 +386,7 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
                     >
                       {binding.label}
                     </p>
-                    {binding.isBound && (
+                    {binding.isBound && !isPhone && (
                       <StatusBadge
                         label={t('Bound')}
                         variant='success'
@@ -355,22 +394,32 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
                       />
                     )}
                   </div>
-                  <p className='text-muted-foreground truncate text-xs'>
+                  <p
+                    className={
+                      isPhone
+                        ? 'text-muted-foreground text-xs'
+                        : 'text-muted-foreground truncate text-xs'
+                    }
+                  >
                     {binding.value || t('Not bound')}
                   </p>
                 </div>
               </div>
-              <Button
-                variant='outline'
-                size='sm'
-                className='h-7 shrink-0 px-2.5 text-xs'
-                onClick={binding.onBind}
-                disabled={
-                  bindingsLocked || (binding.isBound && binding.id !== 'email')
-                }
-              >
-                {actionLabel}
-              </Button>
+              {(!isPhone || (canBindPhone && !phoneBound)) && (
+                <Button
+                  variant='outline'
+                  size='sm'
+                  className='h-7 shrink-0 px-2.5 text-xs'
+                  onClick={binding.onBind}
+                  disabled={
+                    bindingsLocked ||
+                    (isPhone && phoneBinding.data?.bound !== false) ||
+                    (binding.isBound && binding.id !== 'email')
+                  }
+                >
+                  {actionLabel}
+                </Button>
+              )}
             </li>
           )
         })}
@@ -436,7 +485,27 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
         })}
       </ul>
 
-      {status?.phone_login_enabled && profile.role === 1 && <PhoneSMSForm binding />}
+      {phoneAvailable && canBindPhone && dialogs.isOpen('phone') && (
+        <div className='mt-3 space-y-3 rounded-lg border p-3'>
+          <div className='flex items-center justify-between gap-2'>
+            <p className='text-sm font-medium'>{t('Bind phone number')}</p>
+            <Button
+              variant='ghost'
+              size='sm'
+              onClick={() => dialogs.close('phone')}
+            >
+              {t('Cancel')}
+            </Button>
+          </div>
+          <PhoneSMSForm
+            binding
+            onBound={() => {
+              dialogs.close('phone')
+              void phoneBinding.refetch()
+            }}
+          />
+        </div>
+      )}
 
       {security.showVerification && (
         <SecureVerificationDialog {...security.verificationDialogProps} />
