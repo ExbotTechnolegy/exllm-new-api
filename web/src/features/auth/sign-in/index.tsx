@@ -17,11 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useSearch } from '@tanstack/react-router'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Button } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
 
 import { AuthLayout } from '../auth-layout'
+import { PhoneSMSForm } from '../components/phone-sms-form'
 import { TermsFooter } from '../components/terms-footer'
 import { UserAuthForm } from './components/user-auth-form'
 
@@ -29,6 +32,7 @@ export function SignIn() {
   const { t } = useTranslation()
   const { redirect } = useSearch({ from: '/(auth)/sign-in' })
   const { status } = useStatus()
+  const [phoneLogin, setPhoneLogin] = useState(false)
 
   return (
     <AuthLayout>
@@ -52,7 +56,21 @@ export function SignIn() {
             )}
         </div>
 
-        <UserAuthForm redirectTo={redirect} />
+        {status?.phone_login_enabled && phoneLogin ? (
+          <PhoneSMSForm redirectTo={redirect} />
+        ) : (
+          <UserAuthForm redirectTo={redirect} />
+        )}
+        {status?.phone_login_enabled && (
+          <Button
+            type='button'
+            variant='outline'
+            className='w-full'
+            onClick={() => setPhoneLogin((selected) => !selected)}
+          >
+            {t(phoneLogin ? 'Back' : 'Sign in with phone number')}
+          </Button>
+        )}
 
         <TermsFooter status={status} className='text-center' />
       </div>

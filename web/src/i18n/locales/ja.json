@@ -6234,6 +6234,7 @@
     "Sign in on the provider page in a new tab. This dialog updates when you finish.": "新しいタブでプロバイダーのページにログインしてください。完了すると、この画面が自動で更新されます。",
     "Sign in required": "ログインが必要です",
     "Sign in to bind an account": "アカウントを連携するにはログインしてください",
+    "Sign in with phone number": "電話番号でログイン",
     "Sign in with Passkey": "Passkeyでログイン",
     "Sign out": "ログアウト",
     "Sign out other sessions": "他のセッションをサインアウト",

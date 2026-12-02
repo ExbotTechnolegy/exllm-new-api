@@ -44,6 +44,7 @@ import type {
   AccountSecurityResult,
 } from '@/features/profile/types'
 import { useDialogs } from '@/hooks/use-dialog'
+import { PhoneSMSForm } from '@/features/auth/components/phone-sms-form'
 import { useStatus } from '@/hooks/use-status'
 import { api } from '@/lib/api'
 import {
@@ -434,6 +435,8 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
           )
         })}
       </ul>
+
+      {status?.phone_login_enabled && profile.role === 1 && <PhoneSMSForm binding />}
 
       {security.showVerification && (
         <SecureVerificationDialog {...security.verificationDialogProps} />

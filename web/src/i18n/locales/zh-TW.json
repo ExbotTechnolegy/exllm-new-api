@@ -6234,6 +6234,7 @@
     "Sign in on the provider page in a new tab. This dialog updates when you finish.": "請在新分頁中登入供應商帳號，完成後此視窗會自動更新。",
     "Sign in required": "需要登入",
     "Sign in to bind an account": "綁定操作需要登入",
+    "Sign in with phone number": "手機號碼登入",
     "Sign in with Passkey": "使用 Passkey 登入",
     "Sign out": "登出",
     "Sign out other sessions": "登出其他工作階段",

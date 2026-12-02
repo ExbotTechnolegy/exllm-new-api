@@ -75,6 +75,7 @@ type ChannelKeyReadContext struct {
 type AccountBindingContext struct {
 	Provider string `json:"provider"`
 	Email    string `json:"email,omitempty"`
+	Phone    string `json:"phone,omitempty"`
 	Code     string `json:"code,omitempty"`
 }
 
@@ -175,7 +176,16 @@ func BindVerificationOperation(operation VerificationOperation) (VerificationBin
 			return VerificationBinding{}, ErrVerificationContextInvalid
 		}
 		context.Provider = strings.TrimSpace(context.Provider)
+		if context.Provider != PhoneBindingProvider && context.Phone != "" {
+			return VerificationBinding{}, ErrVerificationContextInvalid
+		}
 		switch context.Provider {
+		case PhoneBindingProvider:
+			_, subject, err := PhoneSubject(context.Phone)
+			if len(fields) != 2 || err != nil || !PhoneSMSEnabled() {
+				return VerificationBinding{}, ErrVerificationContextInvalid
+			}
+			context.Phone = subject
 		case "email":
 			context.Email = model.NormalizeEmail(context.Email)
 			if len(fields) != 2 || common.Validate.Var(context.Email, "required,email") != nil || context.Code != "" {
