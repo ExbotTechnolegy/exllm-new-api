@@ -201,3 +201,59 @@ func TestStripeCreditedQuotaIncludesGroupRatio(t *testing.T) {
 	require.NoError(t, common.UpdateTopupGroupRatioByJSONString(`{"free":0}`))
 	assert.True(t, decimal.NewFromInt(500000).Equal(getStripeCreditedQuota(1, "free")))
 }
+
+func TestEpayRechargeBonusQuote(t *testing.T) {
+	oldPrice, oldRate, oldQuota := operation_setting.Price, operation_setting.USDExchangeRate, common.QuotaPerUnit
+	oldDisplay := operation_setting.GetGeneralSetting().QuotaDisplayType
+	oldDiscount := operation_setting.GetPaymentSetting().AmountDiscount
+	common.OptionMapRWMutex.Lock()
+	oldOptions := common.OptionMap
+	common.OptionMap = make(map[string]string)
+	common.OptionMapRWMutex.Unlock()
+	operation_setting.Price, operation_setting.USDExchangeRate, common.QuotaPerUnit = 1, 1, 500000
+	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeCNY
+	operation_setting.GetPaymentSetting().AmountDiscount = map[int]float64{250: 0.8}
+	t.Cleanup(func() {
+		operation_setting.Price, operation_setting.USDExchangeRate, common.QuotaPerUnit = oldPrice, oldRate, oldQuota
+		operation_setting.GetGeneralSetting().QuotaDisplayType = oldDisplay
+		operation_setting.GetPaymentSetting().AmountDiscount = oldDiscount
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = oldOptions
+		common.OptionMapRWMutex.Unlock()
+	})
+
+	for _, test := range []struct {
+		amount                                 int64
+		method                                 string
+		paymentCents, bonusCents, arrivalCents int64
+	}{
+		{99, "wxpay", 9900, 0, 9900},
+		{100, "alipay", 10000, 1000, 11000},
+		{200, "wxpay", 20000, 2000, 22000},
+		{200, "custom1", 20000, 0, 0},
+		{250, "alipay", 20000, 0, 25000},
+	} {
+		quote, err := quoteEpayRecharge(test.amount, "gift-test-group", test.method)
+		require.NoError(t, err)
+		assert.Equal(t, test.paymentCents, quote.PaymentCents)
+		assert.Equal(t, test.bonusCents, quote.BonusCents)
+		assert.Equal(t, test.arrivalCents, quote.ArrivalCents)
+		assert.Equal(t, int(test.bonusCents)*5000, quote.bonusQuota)
+	}
+
+	key := operation_setting.RechargeBonusOptionKey
+	require.Error(t, model.UpdateOption(key, `{"enabled":true,"minimum_yuan":100,"percent":101}`))
+	common.OptionMapRWMutex.Lock()
+	common.OptionMap[key] = `{"enabled":true,"minimum_yuan":150,"percent":5}`
+	common.OptionMapRWMutex.Unlock()
+	quote, err := quoteEpayRecharge(200, "gift-test-group", "wxpay")
+	require.NoError(t, err)
+	assert.Equal(t, int64(1000), quote.BonusCents)
+
+	common.OptionMapRWMutex.Lock()
+	common.OptionMap[key] = `{"enabled":false,"minimum_yuan":150,"percent":5}`
+	common.OptionMapRWMutex.Unlock()
+	quote, err = quoteEpayRecharge(200, "gift-test-group", "wxpay")
+	require.NoError(t, err)
+	assert.Zero(t, quote.BonusCents)
+}

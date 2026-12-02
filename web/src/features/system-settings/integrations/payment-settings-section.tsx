@@ -44,6 +44,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -197,6 +198,7 @@ type PaymentComplianceDefaults = {
 }
 
 type PaymentSettingsSectionProps = {
+  rechargeBonus?: string
   defaultValues: PaymentBaseFormValues
   waffoDefaultValues: WaffoSettingsValues
   waffoPancakeDefaultValues: WaffoPancakeSettingsValues
@@ -215,6 +217,7 @@ function parseWaffoPayMethods(value: string): PayMethod[] {
 }
 
 export function PaymentSettingsSection({
+  rechargeBonus,
   defaultValues,
   waffoDefaultValues,
   waffoPancakeDefaultValues,
@@ -800,6 +803,7 @@ export function PaymentSettingsSection({
 
   return (
     <SettingsSection title={t('Payment Gateway')}>
+      <RechargeBonusSettings key={rechargeBonus} value={rechargeBonus} />
       {!complianceConfirmed ? (
         <Alert variant='destructive' className='mb-6'>
           <ShieldAlert className='h-4 w-4' />
@@ -1632,5 +1636,57 @@ export function PaymentSettingsSection({
         </SettingsForm>
       </Form>
     </SettingsSection>
+  )
+}
+
+const defaultRechargeBonus = { enabled: true, minimum_yuan: 100, percent: 10 }
+
+function RechargeBonusSettings({ value }: { value?: string }) {
+  const updateOption = useUpdateOption()
+  const [bonus, setBonus] = React.useState(() => {
+    try {
+      return value ? { ...defaultRechargeBonus, ...JSON.parse(value) } as typeof defaultRechargeBonus : defaultRechargeBonus
+    } catch {
+      return { ...defaultRechargeBonus, enabled: false }
+    }
+  })
+
+  return (
+    <form
+      className='mb-6 space-y-4 rounded-lg border p-4'
+      onSubmit={(event) => {
+        event.preventDefault()
+        updateOption.mutate({ key: 'payment_setting.recharge_bonus', value: JSON.stringify(bonus) })
+      }}
+    >
+      <div className='flex items-center justify-between gap-3'>
+        <Label htmlFor='recharge-bonus-enabled'>充值赠送活动</Label>
+        <Switch
+          id='recharge-bonus-enabled'
+          checked={bonus.enabled}
+          onCheckedChange={(enabled) => setBonus({ ...bonus, enabled })}
+        />
+      </div>
+      <p className='text-muted-foreground text-sm'>
+        适用于微信和支付宝。修改后仅对新建订单生效。
+      </p>
+      <div className='grid grid-cols-2 gap-4'>
+        <div className='space-y-2'>
+          <Label htmlFor='recharge-bonus-minimum'>起赠金额（元）</Label>
+          <Input id='recharge-bonus-minimum' type='number' min={1} max={100000000} step={1} required
+            value={bonus.minimum_yuan || ''}
+            onChange={(event) => setBonus({ ...bonus, minimum_yuan: Number(event.target.value) })}
+          />
+        </div>
+        <div className='space-y-2'>
+          <Label htmlFor='recharge-bonus-percent'>赠送比例（%）</Label>
+          <Input id='recharge-bonus-percent' type='number' min={1} max={100} step={1} required
+            value={bonus.percent || ''}
+            onChange={(event) => setBonus({ ...bonus, percent: Number(event.target.value) })}
+          />
+        </div>
+      </div>
+      <Button type='submit' disabled={updateOption.isPending}>保存活动设置</Button>
+    </form>
   )
 }

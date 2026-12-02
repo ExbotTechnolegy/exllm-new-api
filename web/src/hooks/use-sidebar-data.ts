@@ -37,6 +37,7 @@ import {
   User,
   Users,
   Wallet,
+  WalletCards,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -112,6 +113,11 @@ export function useSidebarData(): SidebarData {
         id: 'personal',
         title: t('Personal'),
         items: [
+          {
+            title: t('Recharge'),
+            url: '/purchase',
+            icon: WalletCards,
+          },
           {
             title: t('Wallet'),
             url: '/wallet',

@@ -44,6 +44,7 @@ interface PaymentConfirmDialogProps {
   onConfirm: (agreedToRechargeTerms: boolean) => void
   topupAmount: number
   paymentAmount: number
+  rechargeQuote?: import('../../types').RechargeQuote
   paymentMethod: PaymentMethod | undefined
   calculating: boolean
   processing: boolean
@@ -57,6 +58,7 @@ export function PaymentConfirmDialog({
   onConfirm,
   topupAmount,
   paymentAmount,
+  rechargeQuote,
   paymentMethod,
   calculating,
   processing,
@@ -73,7 +75,7 @@ export function PaymentConfirmDialog({
   useEffect(() => {
     if (!open) setAgreedToRechargeTerms(false)
   }, [open])
-  const hasDiscount = discountRate > 0 && discountRate < 1 && paymentAmount > 0
+  const hasDiscount = !rechargeQuote?.arrival_cents && discountRate > 0 && discountRate < 1 && paymentAmount > 0
   const originalAmount = hasDiscount ? paymentAmount / discountRate : 0
   const discountAmount = hasDiscount ? originalAmount - paymentAmount : 0
 
@@ -92,10 +94,12 @@ export function PaymentConfirmDialog({
         <div className='space-y-3 py-3 sm:space-y-4 sm:py-4'>
           <div className='flex items-center justify-between'>
             <span className='text-muted-foreground text-sm'>
-              {t('Topup Amount')}
+              {rechargeQuote?.arrival_cents ? '预计到账' : t('Topup Amount')}
             </span>
             <span className='text-lg font-semibold'>
-              {formatLocalCurrencyAmount(topupAmount * usdExchangeRate, {
+              {rechargeQuote?.arrival_cents
+                ? `¥${formatCurrency(rechargeQuote.arrival_cents / 100)}`
+                : formatLocalCurrencyAmount(topupAmount * usdExchangeRate, {
                 digitsLarge: 2,
                 digitsSmall: 2,
                 abbreviate: false,
@@ -105,14 +109,14 @@ export function PaymentConfirmDialog({
 
           <div className='flex items-center justify-between'>
             <span className='text-muted-foreground text-sm'>
-              {t('You Pay')}
+              {rechargeQuote?.arrival_cents ? '实付' : t('You Pay')}
             </span>
             {calculating ? (
               <Skeleton className='h-6 w-24' />
             ) : (
               <div className='flex items-baseline gap-2'>
                 <span className='text-2xl font-semibold'>
-                  {formatCurrency(paymentAmount)}
+                  {rechargeQuote?.arrival_cents ? '¥' : ''}{formatCurrency(paymentAmount)}
                 </span>
                 {hasDiscount && (
                   <span className='text-muted-foreground text-sm line-through'>
@@ -122,6 +126,13 @@ export function PaymentConfirmDialog({
               </div>
             )}
           </div>
+
+          {!calculating && Boolean(rechargeQuote?.bonus_cents) && rechargeQuote && (
+            <div className='flex items-center justify-between text-sm'>
+              <span className='text-muted-foreground'>活动赠送</span>
+              <span className='font-semibold'>¥{formatCurrency(rechargeQuote.bonus_cents / 100)}</span>
+            </div>
+          )}
 
           {hasDiscount && !calculating && (
             <div className='bg-muted/50 rounded-lg p-3'>
@@ -171,11 +182,11 @@ export function PaymentConfirmDialog({
           </AlertDialogCancel>
           <AlertDialogAction
             onClick={() => {
-              if (!processing && !consentPending) {
+              if (!processing && !consentPending && !calculating && paymentAmount > 0) {
                 onConfirm(agreedToRechargeTerms)
               }
             }}
-            disabled={processing || consentPending}
+            disabled={processing || consentPending || calculating || paymentAmount <= 0}
           >
             {processing && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
             {t('Confirm Payment')}

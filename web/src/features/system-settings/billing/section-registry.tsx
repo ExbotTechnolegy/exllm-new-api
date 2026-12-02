@@ -134,6 +134,7 @@ const BILLING_SECTIONS = [
     titleKey: 'Payment Gateway',
     build: (settings: BillingSettings) => (
       <PaymentSettingsSection
+        rechargeBonus={settings['payment_setting.recharge_bonus']}
         defaultValues={{
           PayAddress: settings.PayAddress,
           EpayId: settings.EpayId,

@@ -119,6 +119,7 @@ func GetTopUpInfo(c *gin.Context) {
 		"waffo_pancake_min_topup": setting.WaffoPancakeMinTopUp,
 		"amount_options":          operation_setting.GetPaymentSetting().AmountOptions,
 		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
+		"recharge_bonus":          operation_setting.GetRechargeBonus(),
 		"topup_link":              common.TopUpLink,
 	}
 	common.ApiSuccess(c, data)
@@ -128,10 +129,13 @@ type EpayRequest struct {
 	Amount                int64  `json:"amount"`
 	PaymentMethod         string `json:"payment_method"`
 	AgreedToRechargeTerms bool   `json:"agreed_to_recharge_terms"`
+	ExpectedPaymentCents  *int64 `json:"expected_payment_cents"`
+	ExpectedBonusCents    *int64 `json:"expected_bonus_cents"`
 }
 
 type AmountRequest struct {
-	Amount int64 `json:"amount"`
+	Amount        int64  `json:"amount"`
+	PaymentMethod string `json:"payment_method"`
 }
 
 func GetEpayClient() *epay.Client {
@@ -176,6 +180,62 @@ func getPayMoney(amount int64, group string) float64 {
 	payMoney := dAmount.Mul(dPrice).Mul(dTopupGroupRatio).Mul(dDiscount)
 
 	return payMoney.InexactFloat64()
+}
+
+type epayRechargeQuote struct {
+	PaymentCents int64 `json:"payment_cents"`
+	BonusCents   int64 `json:"bonus_cents"`
+	ArrivalCents int64 `json:"arrival_cents"`
+	bonusQuota   int
+	charge       string
+}
+
+func quoteEpayRecharge(amount int64, group, method string) (epayRechargeQuote, error) {
+	charge := strconv.FormatFloat(getPayMoney(amount, group), 'f', 2, 64)
+	paid, err := decimal.NewFromString(charge)
+	if err != nil || paid.LessThan(decimal.New(1, -2)) ||
+		paid.Shift(2).GreaterThan(decimal.NewFromInt(common.MaxWalletQuota)) {
+		return epayRechargeQuote{}, errors.New("充值金额无效")
+	}
+
+	quote := epayRechargeQuote{charge: charge, PaymentCents: paid.Shift(2).IntPart()}
+	if method != "alipay" && method != "wxpay" {
+		return quote, nil
+	}
+	baseQuota, err := getTopUpQuota(amount)
+	if err != nil {
+		return epayRechargeQuote{}, err
+	}
+	if operation_setting.USDExchangeRate <= 0 || common.QuotaPerUnit <= 0 {
+		return epayRechargeQuote{}, errors.New("充值汇率或额度配置无效")
+	}
+	rate := decimal.NewFromFloat(operation_setting.USDExchangeRate)
+	quotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
+	baseCents := decimal.NewFromInt(int64(baseQuota)).Mul(rate).Shift(2).Div(quotaPerUnit).Round(0)
+	if baseCents.GreaterThan(decimal.NewFromInt(common.MaxWalletQuota)) {
+		return epayRechargeQuote{}, model.ErrInvalidTopUpQuota
+	}
+	quote.ArrivalCents = baseCents.IntPart()
+
+	activity := operation_setting.GetRechargeBonus()
+	discount := operation_setting.GetPaymentSetting().AmountDiscount[int(amount)]
+	groupRatio := common.GetTopupGroupRatio(group)
+	if !activity.Enabled || quote.PaymentCents < activity.MinimumYuan*100 ||
+		(discount > 0 && discount < 1) || (groupRatio > 0 && groupRatio < 1) {
+		return quote, nil
+	}
+	giftCents := paid.Mul(decimal.NewFromInt(activity.Percent)).Round(0)
+	giftQuota, err := common.WalletQuotaFromDecimalStrict(giftCents.Shift(-2).Mul(quotaPerUnit).Div(rate))
+	if err != nil || giftQuota <= 0 || int64(baseQuota)+int64(giftQuota) > common.MaxWalletQuota {
+		return epayRechargeQuote{}, model.ErrInvalidTopUpQuota
+	}
+	quote.bonusQuota = giftQuota
+	quote.BonusCents = giftCents.IntPart()
+	quote.ArrivalCents += quote.BonusCents
+	if quote.ArrivalCents > common.MaxWalletQuota {
+		return epayRechargeQuote{}, model.ErrInvalidTopUpQuota
+	}
+	return quote, nil
 }
 
 func getMinTopup() int64 {
@@ -293,11 +353,17 @@ func RequestEpay(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "获取用户分组失败"})
 		return
 	}
-	payMoney := getPayMoney(req.Amount, group)
-	if payMoney < 0.01 {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值金额过低"})
+	quote, err := quoteEpayRecharge(req.Amount, group, req.PaymentMethod)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": err.Error()})
 		return
 	}
+	if (req.ExpectedPaymentCents != nil && *req.ExpectedPaymentCents != quote.PaymentCents) ||
+		(req.ExpectedBonusCents != nil && *req.ExpectedBonusCents != quote.BonusCents) {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值金额或赠送活动已更新，请返回重新确认"})
+		return
+	}
+	payMoney, _ := strconv.ParseFloat(quote.charge, 64)
 
 	if !operation_setting.ContainsPayMethod(req.PaymentMethod) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "支付方式不存在"})
@@ -318,7 +384,7 @@ func RequestEpay(c *gin.Context) {
 		Type:           req.PaymentMethod,
 		ServiceTradeNo: tradeNo,
 		Name:           fmt.Sprintf("TUC%d", req.Amount),
-		Money:          strconv.FormatFloat(payMoney, 'f', 2, 64),
+		Money:          quote.charge,
 		Device:         epay.PC,
 		NotifyUrl:      notifyUrl,
 		ReturnUrl:      returnUrl,
@@ -338,6 +404,8 @@ func RequestEpay(c *gin.Context) {
 		UserId:          id,
 		Amount:          amount,
 		Money:           payMoney,
+		BonusCents:      quote.BonusCents,
+		BonusQuota:      quote.bonusQuota,
 		TradeNo:         tradeNo,
 		PaymentMethod:   req.PaymentMethod,
 		PaymentProvider: model.PaymentProviderEpay,
@@ -513,12 +581,12 @@ func RequestAmount(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "获取用户分组失败"})
 		return
 	}
-	payMoney := getPayMoney(req.Amount, group)
-	if payMoney <= 0.01 {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值金额过低"})
+	quote, err := quoteEpayRecharge(req.Amount, group, req.PaymentMethod)
+	if err != nil || quote.PaymentCents <= 1 {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值金额无效"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "success", "data": strconv.FormatFloat(payMoney, 'f', 2, 64)})
+	c.JSON(http.StatusOK, gin.H{"message": "success", "data": quote.charge, "recharge_quote": quote})
 }
 
 func GetUserTopUps(c *gin.Context) {

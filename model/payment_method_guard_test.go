@@ -353,3 +353,36 @@ func TestRechargeEpayEnforcesFinalWalletQuotaLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestRechargeEpayBonusSnapshotAndInvoice(t *testing.T) {
+	truncateTables(t)
+	require.NoError(t, DB.AutoMigrate(&RechargeInvoice{}))
+	oldQuotaPerUnit := common.QuotaPerUnit
+	common.QuotaPerUnit = 500000
+	t.Cleanup(func() { common.QuotaPerUnit = oldQuotaPerUnit })
+
+	user := insertUserForPaymentGuardTest(t, 503, 0)
+	order := TopUp{
+		UserId: user.Id, Amount: 100, Money: 100, BonusCents: 1000, BonusQuota: 5000000,
+		TradeNo: "EPAYBONUS", PaymentMethod: "alipay", PaymentProvider: PaymentProviderEpay,
+		Status: common.TopUpStatusPending,
+	}
+	require.NoError(t, order.Insert())
+	require.Error(t, ManualCompleteTopUp(order.TradeNo, "127.0.0.1"))
+	_, err := RechargeEpay(order.TradeNo, "alipay", "110.00", "127.0.0.1")
+	require.Error(t, err)
+	assert.Zero(t, getUserQuotaForPaymentGuardTest(t, user.Id))
+
+	alreadyDone, err := RechargeEpay(order.TradeNo, "alipay", "100.00", "127.0.0.1")
+	require.NoError(t, err)
+	assert.False(t, alreadyDone)
+	alreadyDone, err = RechargeEpay(order.TradeNo, "alipay", "100.00", "127.0.0.1")
+	require.NoError(t, err)
+	assert.True(t, alreadyDone)
+	assert.Equal(t, 110*500000, getUserQuotaForPaymentGuardTest(t, user.Id))
+
+	require.NoError(t, RequestRechargeInvoice(user.Id, order.Id, InvoiceApplicant{Title: "Test"}))
+	var invoice RechargeInvoice
+	require.NoError(t, DB.Where("top_up_id = ?", order.Id).First(&invoice).Error)
+	assert.Equal(t, int64(10000), invoice.PaidCents)
+}

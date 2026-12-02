@@ -61,6 +61,8 @@ interface RechargeFormCardProps {
   topupAmount: number
   onTopupAmountChange: (amount: number) => void
   paymentAmount: number
+  rechargeQuote?: import('../types').RechargeQuote
+  showActivity?: boolean
   calculating: boolean
   onPaymentMethodSelect: (method: PaymentMethod) => void
   paymentLoading: string | null
@@ -91,6 +93,8 @@ export function RechargeFormCard({
   topupAmount,
   onTopupAmountChange,
   paymentAmount,
+  rechargeQuote,
+  showActivity,
   calculating,
   onPaymentMethodSelect,
   paymentLoading,
@@ -259,7 +263,7 @@ export function RechargeFormCard({
                             <div className='text-base font-semibold sm:text-lg'>
                               {formatNumber(displayValue)}
                             </div>
-                            {hasDiscount && (
+                            {hasDiscount && !showActivity && (
                               <div className='text-xs font-medium text-green-600'>
                                 {getDiscountLabel(discount)}
                               </div>
@@ -267,7 +271,7 @@ export function RechargeFormCard({
                           </div>
                           <div className='text-muted-foreground mt-1.5 w-full text-xs sm:mt-2'>
                             Pay {formatCurrency(actualPrice)}
-                            {hasDiscount && savedAmount > 0 && (
+                            {hasDiscount && !showActivity && savedAmount > 0 && (
                               <span className='text-green-600'>
                                 {' '}
                                 • Save {formatCurrency(savedAmount)}
@@ -306,12 +310,18 @@ export function RechargeFormCard({
                       <Skeleton className='h-5 w-16' />
                     ) : (
                       <span className='text-sm font-semibold'>
-                        {formatCurrency(paymentAmount)}
+                        {rechargeQuote?.arrival_cents ? '¥' : ''}{formatCurrency(paymentAmount)}
                       </span>
                     )}
                   </div>
                 </div>
               </div>
+
+              {!calculating && Boolean(rechargeQuote?.bonus_cents) && rechargeQuote && (
+                <p className='text-sm font-medium'>
+                  实付 ¥{formatCurrency(rechargeQuote.payment_cents / 100)} ＋ 赠送 ¥{formatCurrency(rechargeQuote.bonus_cents / 100)} ＝ 到账 ¥{formatCurrency(rechargeQuote.arrival_cents / 100)}
+                </p>
+              )}
 
               <div className='space-y-2.5 sm:space-y-3'>
                 <Label className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>

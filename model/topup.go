@@ -18,6 +18,8 @@ type TopUp struct {
 	Amount            int64   `json:"amount"`
 	Money             float64 `json:"money"`
 	VerifiedPaidCents int64   `json:"verified_paid_cents,omitempty" gorm:"not null;default:0"`
+	BonusCents        int64   `json:"bonus_cents,omitempty" gorm:"not null;default:0"`
+	BonusQuota        int     `json:"-" gorm:"not null;default:0"`
 	TradeNo           string  `json:"trade_no" gorm:"unique;type:varchar(255);index"`
 	PaymentMethod     string  `json:"payment_method" gorm:"type:varchar(50)"`
 	PaymentProvider   string  `json:"payment_provider" gorm:"type:varchar(50);default:''"`
@@ -207,12 +209,16 @@ func RechargeEpay(tradeNo, actualPaymentMethod, verifiedAmount, callerIp string)
 		if topUp.Status != common.TopUpStatusPending {
 			return ErrTopUpStatusInvalid
 		}
+		if topUp.BonusQuota > 0 && paidCents == 0 {
+			return errors.New("活动订单付款方式或实付金额未通过核验")
+		}
 		if actualPaymentMethod != "" && topUp.PaymentMethod != actualPaymentMethod {
 			topUp.PaymentMethod = actualPaymentMethod
 		}
 		var quotaErr error
 		quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
-			decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
+			decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)).
+				Add(decimal.NewFromInt(int64(topUp.BonusQuota))),
 		)
 		if quotaErr != nil || quotaToAdd <= 0 {
 			return ErrInvalidTopUpQuota
@@ -485,6 +491,10 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 
 		if topUp.Status != common.TopUpStatusPending {
 			return errors.New("订单状态不是待支付，无法补单")
+		}
+
+		if topUp.BonusQuota > 0 {
+			return errors.New("活动订单须由支付渠道核验并回调到账，请先核对商户订单")
 		}
 
 		// 计算应充值额度：

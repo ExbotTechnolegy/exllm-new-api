@@ -269,8 +269,14 @@ export function BillingHistoryDialog({
                         </div>
                       </div>
 
+                      {Boolean(record.bonus_cents) && (
+                        <p className='mt-2 text-sm'>
+                          {record.status === 'success' ? '已赠送' : '活动赠送'} ¥{formatNumber((record.bonus_cents ?? 0) / 100)}
+                        </p>
+                      )}
+
                       {/* Admin Actions */}
-                      {isAdmin && record.status === 'pending' && (
+                      {isAdmin && record.status === 'pending' && !record.bonus_cents && (
                         <div className='mt-4 flex justify-end'>
                           <Button
                             size='sm'

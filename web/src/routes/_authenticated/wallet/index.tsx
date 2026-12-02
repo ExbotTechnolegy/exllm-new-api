@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import { z } from 'zod'
 
 import { Wallet } from '@/features/wallet'
@@ -28,6 +28,11 @@ const walletSearchSchema = z.object({
 export const Route = createFileRoute('/_authenticated/wallet/')({
   component: RouteComponent,
   validateSearch: walletSearchSchema,
+  beforeLoad: ({ location }) => {
+    if (location.hash === 'wallet-add-funds') {
+      throw redirect({ to: '/purchase', replace: true })
+    }
+  },
 })
 
 function RouteComponent() {

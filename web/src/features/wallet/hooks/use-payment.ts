@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { toast } from 'sonner'
 
 import { handleServerError } from '@/lib/handle-server-error'
@@ -37,7 +37,7 @@ import {
   isWaffoPancakePayment,
   submitPaymentForm,
 } from '../lib'
-import type { AmountRequest, AmountResponse } from '../types'
+import type { AmountRequest, AmountResponse, RechargeQuote } from '../types'
 
 // ============================================================================
 // Payment Hook
@@ -59,11 +59,11 @@ const defaultPaymentAmountCalculators: PaymentAmountCalculators = {
   waffoPancake: calculateWaffoPancakeAmount,
 }
 
-export async function requestPaymentAmount(
+export async function requestPaymentQuote(
   topupAmount: number,
   paymentType: string,
   calculators: PaymentAmountCalculators = defaultPaymentAmountCalculators
-): Promise<number> {
+) {
   let calculator = calculators.regular
   if (isStripePayment(paymentType)) {
     calculator = calculators.stripe
@@ -73,35 +73,38 @@ export async function requestPaymentAmount(
     calculator = calculators.waffoPancake
   }
 
-  const response = await calculator({ amount: topupAmount })
+  const response = await calculator({
+    amount: topupAmount,
+    ...(calculator === calculators.regular && { payment_method: paymentType }),
+  })
   if (!isApiSuccess(response) || !response.data) {
-    return 0
+    return { amount: 0, quote: undefined }
   }
 
-  return Number.parseFloat(response.data)
+  return { amount: Number.parseFloat(response.data), quote: response.recharge_quote }
 }
 
 export function usePayment() {
-  const [amount, setAmount] = useState<number>(0)
+  const [{ amount, quote }, setPaymentQuote] = useState<{ amount: number; quote?: RechargeQuote }>({ amount: 0 })
+  const requestID = useRef(0)
   const [calculating, setCalculating] = useState(false)
   const [processing, setProcessing] = useState(false)
 
   // Calculate payment amount
   const calculatePaymentAmount = useCallback(
     async (topupAmount: number, paymentType: string) => {
+      const id = ++requestID.current
       try {
         setCalculating(true)
-        const calculatedAmount = await requestPaymentAmount(
-          topupAmount,
-          paymentType
-        )
-        setAmount(calculatedAmount)
-        return calculatedAmount
+        const result = await requestPaymentQuote(Math.floor(topupAmount), paymentType)
+        if (id !== requestID.current) return 0
+        setPaymentQuote(result)
+        return result.amount
       } catch {
-        setAmount(0)
+        if (id === requestID.current) setPaymentQuote({ amount: 0 })
         return 0
       } finally {
-        setCalculating(false)
+        if (id === requestID.current) setCalculating(false)
       }
     },
     []
@@ -112,7 +115,8 @@ export function usePayment() {
     async (
       topupAmount: number,
       paymentType: string,
-      agreedToRechargeTerms?: boolean
+      agreedToRechargeTerms?: boolean,
+      expectedQuote?: RechargeQuote
     ) => {
       try {
         setProcessing(true)
@@ -129,6 +133,8 @@ export function usePayment() {
               amount,
               payment_method: paymentType,
               agreed_to_recharge_terms: agreedToRechargeTerms,
+              expected_payment_cents: expectedQuote?.payment_cents,
+              expected_bonus_cents: expectedQuote?.bonus_cents,
             })
 
         if (!isApiSuccess(response)) {
@@ -166,10 +172,10 @@ export function usePayment() {
 
   return {
     amount,
+    quote,
     calculating,
     processing,
     calculatePaymentAmount,
     processPayment,
-    setAmount,
   }
 }

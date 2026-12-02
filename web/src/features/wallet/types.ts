@@ -34,7 +34,12 @@ export interface ApiResponse<T = unknown> {
  */
 export type TopupInfoResponse = ApiResponse<TopupInfo>
 export type RedemptionResponse = ApiResponse<number>
-export type AmountResponse = ApiResponse<string>
+export type RechargeQuote = {
+  payment_cents: number
+  bonus_cents: number
+  arrival_cents: number
+}
+export type AmountResponse = ApiResponse<string> & { recharge_quote?: RechargeQuote }
 export type PaymentResponse = ApiResponse<Record<string, unknown>> & {
   url?: string
 }
@@ -134,6 +139,7 @@ export interface TopupInfo {
   amount_options: number[]
   /** Discount rates by amount */
   discount: Record<number, number>
+  recharge_bonus?: { enabled: boolean; minimum_yuan: number; percent: number }
   /** Optional topup link for purchasing codes */
   topup_link?: string
   /** Whether Creem topup is enabled */
@@ -185,6 +191,8 @@ export interface PaymentRequest {
   /** Payment method identifier */
   payment_method: string
   agreed_to_recharge_terms?: boolean
+  expected_payment_cents?: number
+  expected_bonus_cents?: number
 }
 
 /**
@@ -209,6 +217,7 @@ export interface WaffoPancakePaymentRequest {
  * Amount calculation request
  */
 export interface AmountRequest {
+  payment_method?: string
   /** Topup amount to calculate */
   amount: number
 }
@@ -263,6 +272,7 @@ export interface TopupRecord {
   /** Payment amount (actual money paid) */
   money: number
   verified_paid_cents?: number
+  bonus_cents?: number
   /** Trade/order number */
   trade_no: string
   /** Payment method type */
