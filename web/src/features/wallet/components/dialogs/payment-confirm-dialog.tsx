@@ -190,6 +190,9 @@ export function PaymentConfirmDialog({
           >
             {processing && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
             {t('Confirm Payment')}
+            {!calculating && paymentAmount > 0 && rechargeQuote?.arrival_cents
+              ? ` · ¥${formatCurrency(paymentAmount)}`
+              : ''}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

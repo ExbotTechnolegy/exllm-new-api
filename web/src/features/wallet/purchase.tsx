@@ -16,17 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { ArrowUpRight, WalletCards } from 'lucide-react'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { SectionPageLayout } from '@/components/layout'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { getSelf } from '@/lib/api'
 import { formatQuota } from '@/lib/format'
-import { toast } from 'sonner'
 
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
 import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialog'
@@ -40,6 +41,7 @@ import {
   useWaffoPayment,
   useWaffoPancakePayment,
 } from './hooks'
+import { requestPaymentQuote } from './hooks/use-payment'
 import {
   getDefaultPaymentType,
   getMinTopupAmount,
@@ -54,7 +56,6 @@ import type {
 
 export function Purchase() {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const [topupAmount, setTopupAmount] = useState(0)
   const [selectedPreset, setSelectedPreset] = useState<number | null>(null)
   const [selectedPaymentMethod, setSelectedPaymentMethod] =
@@ -122,6 +123,32 @@ export function Purchase() {
   const getCurrentPaymentType = useCallback(() => {
     return selectedPaymentMethod?.type || getDefaultPaymentType(topupInfo)
   }, [selectedPaymentMethod, topupInfo])
+
+  const paymentType = getCurrentPaymentType()
+  const supportsArrival =
+    topupInfo?.enable_online_topup &&
+    (paymentType === PAYMENT_TYPES.ALIPAY ||
+      paymentType === PAYMENT_TYPES.WECHAT)
+  const methodMinimum = Math.max(
+    getMinTopupAmount(topupInfo),
+    topupInfo?.pay_methods.find((method) => method.type === paymentType)
+      ?.min_topup || 0
+  )
+  const presetQuotes = useQueries({
+    queries: presetAmounts.map(({ value }) => ({
+      queryKey: [
+        'purchase-preset-quote',
+        paymentType,
+        value,
+        topupInfo?.recharge_bonus,
+        topupInfo?.discount?.[value],
+      ],
+      queryFn: () => requestPaymentQuote(value, paymentType),
+      enabled: Boolean(supportsArrival) && value >= methodMinimum,
+      retry: false,
+      staleTime: 30_000,
+    })),
+  })
 
   // Handle preset selection
   const handleSelectPreset = (preset: PresetAmount) => {
@@ -241,15 +268,40 @@ export function Purchase() {
       <SectionPageLayout>
         <SectionPageLayout.Title>{t('Recharge')}</SectionPageLayout.Title>
         <SectionPageLayout.Content>
-          <div className='mx-auto w-full max-w-3xl space-y-4'>
-            <div className='bg-card rounded-xl border px-5 py-4'>
-              <p className='text-muted-foreground text-sm'>{t('Current Balance')}</p>
-              <p className='mt-1 text-2xl font-semibold'>{balance == null ? '—' : formatQuota(balance)}</p>
+          <div className='mx-auto w-full max-w-4xl space-y-4'>
+            <div className='bg-card flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5 sm:px-7'>
+              <div className='flex items-center gap-4'>
+                <span className='grid size-12 place-items-center rounded-xl bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200'>
+                  <WalletCards className='size-6' aria-hidden='true' />
+                </span>
+                <div>
+                  <p className='text-muted-foreground text-sm'>
+                    {t('Current Balance')}
+                  </p>
+                  <p className='mt-1 text-3xl font-semibold tracking-tight tabular-nums'>
+                    {balance == null ? '—' : formatQuota(balance)}
+                  </p>
+                </div>
+              </div>
+              <Link
+                to='/wallet'
+                search={{ show_history: true }}
+                className='text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm font-medium'
+              >
+                {t('Order History')}{' '}
+                <ArrowUpRight className='size-4' aria-hidden='true' />
+              </Link>
             </div>
             {showActivity && (
-              <div className='bg-muted/50 rounded-lg border px-4 py-3 text-sm'>
-                微信或支付宝单笔实付满 ¥{activity.minimum_yuan}，赠送实付金额的 {activity.percent}%。活动与其他充值折扣不叠加。
-              </div>
+              <p className='text-muted-foreground border-l-2 border-orange-500 pl-3 text-sm leading-relaxed'>
+                微信或支付宝单笔实付满{' '}
+                <strong className='text-foreground'>
+                  ¥{activity.minimum_yuan}
+                </strong>
+                ，赠送实付金额的{' '}
+                <strong className='text-foreground'>{activity.percent}%</strong>
+                。活动与其他充值折扣不叠加。
+              </p>
             )}
             <RechargeFormCard
               topupInfo={topupInfo}
@@ -260,6 +312,11 @@ export function Purchase() {
               onTopupAmountChange={handleTopupAmountChange}
               paymentAmount={paymentAmount}
               rechargeQuote={quote}
+              presetQuotes={
+                supportsArrival
+                  ? presetQuotes.map((result) => result.data?.quote)
+                  : undefined
+              }
               showActivity={Boolean(showActivity)}
               calculating={calculating}
               onPaymentMethodSelect={handlePaymentMethodSelect}
@@ -272,9 +329,6 @@ export function Purchase() {
               loading={topupLoading}
               priceRatio={(status?.price as number) || 1}
               usdExchangeRate={effectiveUsdExchangeRate}
-              onOpenBilling={() =>
-                void navigate({ to: '/wallet', search: { show_history: true } })
-              }
               creemProducts={topupInfo?.creem_products}
               enableCreemTopup={topupInfo?.enable_creem_topup}
               onCreemProductSelect={handleCreemProductSelect}

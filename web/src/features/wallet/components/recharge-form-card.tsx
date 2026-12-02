@@ -16,8 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Gift, ExternalLink, Loader2, Receipt, WalletCards } from 'lucide-react'
-import { useState, useEffect } from 'react'
+import { Check, Gift, ExternalLink, Loader2, WalletCards } from 'lucide-react'
+import { useState, useEffect, type ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -47,6 +47,7 @@ import {
 import type {
   PaymentMethod,
   PresetAmount,
+  RechargeQuote,
   TopupInfo,
   CreemProduct,
   WaffoPayMethod,
@@ -61,7 +62,8 @@ interface RechargeFormCardProps {
   topupAmount: number
   onTopupAmountChange: (amount: number) => void
   paymentAmount: number
-  rechargeQuote?: import('../types').RechargeQuote
+  rechargeQuote?: RechargeQuote
+  presetQuotes?: (RechargeQuote | undefined)[]
   showActivity?: boolean
   calculating: boolean
   onPaymentMethodSelect: (method: PaymentMethod) => void
@@ -74,7 +76,6 @@ interface RechargeFormCardProps {
   loading?: boolean
   priceRatio?: number
   usdExchangeRate?: number
-  onOpenBilling?: () => void
   creemProducts?: CreemProduct[]
   enableCreemTopup?: boolean
   onCreemProductSelect?: (product: CreemProduct) => void
@@ -94,6 +95,7 @@ export function RechargeFormCard({
   onTopupAmountChange,
   paymentAmount,
   rechargeQuote,
+  presetQuotes,
   showActivity,
   calculating,
   onPaymentMethodSelect,
@@ -106,7 +108,6 @@ export function RechargeFormCard({
   loading,
   priceRatio = 1,
   usdExchangeRate = 1,
-  onOpenBilling,
   creemProducts,
   enableCreemTopup,
   onCreemProductSelect,
@@ -205,19 +206,6 @@ export function RechargeFormCard({
       icon={<WalletCards className='h-4 w-4' />}
       iconTone='success'
       disableHoverEffect
-      action={
-        onOpenBilling ? (
-          <Button
-            variant='outline'
-            size='sm'
-            onClick={onOpenBilling}
-            className='w-full gap-2 sm:w-auto'
-          >
-            <Receipt className='h-4 w-4' />
-            {t('Order History')}
-          </Button>
-        ) : null
-      }
       contentClassName='space-y-4 sm:space-y-6'
     >
       {/* Online Topup Section */}
@@ -230,8 +218,8 @@ export function RechargeFormCard({
                   <Label className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
                     {t('Amount')}
                   </Label>
-                  <div className='grid grid-cols-2 gap-1.5 sm:gap-3 md:grid-cols-4'>
-                    {presetAmounts.map((preset) => {
+                  <div className='grid grid-cols-2 gap-3 pt-1 sm:gap-3 md:grid-cols-4'>
+                    {presetAmounts.map((preset, index) => {
                       const discount =
                         preset.discount ||
                         topupInfo?.discount?.[preset.value] ||
@@ -247,46 +235,73 @@ export function RechargeFormCard({
                         discount,
                         usdExchangeRate
                       )
+                      const cardQuote =
+                        selectedPreset === preset.value && !calculating
+                          ? rechargeQuote
+                          : presetQuotes?.[index]
+                      let presetDescription: ReactNode
+                      if (cardQuote?.arrival_cents) {
+                        presetDescription = `预计到账 ¥${formatCurrency(cardQuote.arrival_cents / 100)}`
+                      } else if (showActivity) {
+                        presetDescription = t('Topup Amount')
+                      } else if (hasDiscount && savedAmount > 0) {
+                        presetDescription = (
+                          <Trans
+                            t={t}
+                            i18nKey='Pay {{amount}} <savings>• Save {{saved}}</savings>'
+                            values={{
+                              amount: formatCurrency(actualPrice),
+                              saved: formatCurrency(savedAmount),
+                            }}
+                            components={{
+                              savings: <span className='text-green-600' />,
+                            }}
+                          />
+                        )
+                      } else {
+                        presetDescription = t('Pay {{amount}}', {
+                          amount: formatCurrency(actualPrice),
+                        })
+                      }
                       return (
                         <Button
                           key={preset.value}
                           variant='outline'
+                          aria-pressed={selectedPreset === preset.value}
                           className={cn(
-                            'flex min-h-16 flex-col items-start rounded-lg px-3 py-2.5 text-left whitespace-normal sm:min-h-[72px] sm:p-4',
+                            'relative flex min-h-16 flex-col items-center overflow-visible rounded-lg px-3 py-2.5 text-left whitespace-normal sm:min-h-[72px] sm:p-4',
                             selectedPreset === preset.value
-                              ? 'border-foreground bg-foreground/5 dark:border-foreground dark:bg-foreground/10'
+                              ? 'border-orange-500 bg-orange-50 hover:bg-orange-50 dark:border-orange-400 dark:bg-orange-950/40 dark:hover:bg-orange-950/40'
                               : 'border-muted'
                           )}
                           onClick={() => onSelectPreset(preset)}
                         >
-                          <div className='flex w-full items-center justify-between'>
+                          {showActivity &&
+                            topupInfo?.recharge_bonus &&
+                            cardQuote &&
+                            cardQuote.bonus_cents > 0 && (
+                              <span className='pointer-events-none absolute -top-1.5 right-1 rotate-6 rounded border border-orange-800 bg-orange-700 px-1.5 py-0.5 text-xs leading-none font-bold text-white shadow-sm dark:border-orange-200 dark:bg-orange-300 dark:text-orange-950'>
+                                +{topupInfo.recharge_bonus.percent}%
+                              </span>
+                            )}
+                          <div className='flex w-full items-center justify-center gap-2'>
                             <div className='text-base font-semibold sm:text-lg'>
                               {formatNumber(displayValue)}
                             </div>
+                            {selectedPreset === preset.value && (
+                              <Check
+                                className='size-4 text-orange-700 dark:text-orange-300'
+                                aria-hidden='true'
+                              />
+                            )}
                             {hasDiscount && !showActivity && (
                               <div className='text-xs font-medium text-green-600'>
                                 {getDiscountLabel(discount, t)}
                               </div>
                             )}
                           </div>
-                          <div className='text-muted-foreground mt-1.5 w-full text-xs sm:mt-2'>
-                            {hasDiscount && !showActivity && savedAmount > 0 ? (
-                              <Trans
-                                t={t}
-                                i18nKey='Pay {{amount}} <savings>• Save {{saved}}</savings>'
-                                values={{
-                                  amount: formatCurrency(actualPrice),
-                                  saved: formatCurrency(savedAmount),
-                                }}
-                                components={{
-                                  savings: <span className='text-green-600' />,
-                                }}
-                              />
-                            ) : (
-                              t('Pay {{amount}}', {
-                                amount: formatCurrency(actualPrice),
-                              })
-                            )}
+                          <div className='text-muted-foreground mt-1.5 w-full text-center text-xs sm:mt-2'>
+                            {presetDescription}
                           </div>
                         </Button>
                       )
@@ -302,48 +317,60 @@ export function RechargeFormCard({
                 >
                   {t('Custom Amount')}
                 </Label>
-                <div className='grid grid-cols-[minmax(0,1fr)_minmax(110px,0.55fr)] gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center'>
-                  <Input
-                    id='topup-amount'
-                    type='number'
-                    value={localAmount}
-                    onChange={(e) => handleAmountChange(e.target.value)}
-                    min={minTopup}
-                    placeholder={t('Minimum {{amount}}', { amount: minTopup })}
-                    className='h-9 text-base sm:h-10 sm:text-lg'
-                  />
-                  <div className='bg-muted/30 flex min-h-9 items-center justify-between gap-2 rounded-md border px-3 lg:min-w-52'>
-                    <span className='text-muted-foreground truncate text-xs'>
-                      {t('Amount to pay:')}
-                    </span>
-                    {calculating ? (
-                      <Skeleton className='h-5 w-16' />
-                    ) : (
-                      <span className='text-sm font-semibold'>
-                        {rechargeQuote?.arrival_cents ? '¥' : ''}
-                        {formatCurrency(paymentAmount)}
-                      </span>
-                    )}
-                  </div>
-                </div>
+                <Input
+                  id='topup-amount'
+                  type='number'
+                  value={localAmount}
+                  onChange={(e) => handleAmountChange(e.target.value)}
+                  min={minTopup}
+                  placeholder={t('Minimum {{amount}}', { amount: minTopup })}
+                  className='h-9 text-base sm:h-10 sm:text-lg'
+                />
               </div>
-
-              {!calculating &&
-                Boolean(rechargeQuote?.bonus_cents) &&
-                rechargeQuote && (
-                  <p className='text-sm font-medium'>
-                    实付 ¥{formatCurrency(rechargeQuote.payment_cents / 100)} ＋
-                    赠送 ¥{formatCurrency(rechargeQuote.bonus_cents / 100)} ＝
-                    到账 ¥{formatCurrency(rechargeQuote.arrival_cents / 100)}
-                  </p>
+              <div
+                className='bg-muted/40 rounded-xl border px-4 py-3'
+                aria-live='polite'
+                aria-busy={calculating}
+              >
+                {calculating && <Skeleton className='h-12 w-full' />}
+                {!calculating &&
+                  Boolean(rechargeQuote?.arrival_cents) &&
+                  rechargeQuote && (
+                    <dl className='grid grid-cols-3 gap-2 text-sm tabular-nums'>
+                      <div>
+                        <dt className='text-muted-foreground'>实付</dt>
+                        <dd className='mt-1 font-semibold'>
+                          ¥{formatCurrency(rechargeQuote.payment_cents / 100)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className='text-muted-foreground'>活动赠送</dt>
+                        <dd className='mt-1 font-semibold'>
+                          ¥{formatCurrency(rechargeQuote.bonus_cents / 100)}
+                        </dd>
+                      </div>
+                      <div className='border-l pl-3'>
+                        <dt className='text-muted-foreground'>预计到账</dt>
+                        <dd className='mt-1 font-bold text-orange-800 dark:text-orange-300'>
+                          ¥{formatCurrency(rechargeQuote.arrival_cents / 100)}
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
+                {!calculating && !rechargeQuote?.arrival_cents && (
+                  <div className='flex justify-between text-sm'>
+                    <span>{t('Amount to pay:')}</span>
+                    <strong>{formatCurrency(paymentAmount)}</strong>
+                  </div>
                 )}
+              </div>
 
               <div className='space-y-2.5 sm:space-y-3'>
                 <Label className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
                   {t('Payment Method')}
                 </Label>
                 {hasStandardPaymentMethods ? (
-                  <div className='grid grid-cols-2 gap-1.5 sm:gap-3 lg:grid-cols-3'>
+                  <div className='grid grid-cols-2 gap-2 sm:gap-3'>
                     {topupInfo?.pay_methods?.map((method) => {
                       const minTopup = Math.max(
                         method.min_topup || 0,
