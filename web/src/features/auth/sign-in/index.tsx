@@ -38,9 +38,9 @@ export function SignIn() {
 
   return (
     <AuthLayout>
-      <div className='w-full space-y-8'>
+      <div className='grid w-full min-w-0 gap-6'>
         <div className='space-y-2'>
-          <h2 className='text-center text-2xl font-semibold tracking-tight sm:text-left'>
+          <h2 className='text-left text-2xl font-semibold tracking-tight'>
             {t('Sign in')}
           </h2>
           {!status?.self_use_mode_enabled &&
@@ -53,32 +53,33 @@ export function SignIn() {
                 >
                   {t('Sign up')}
                 </Link>
-                .
               </p>
             )}
         </div>
 
-        {showPhoneLogin ? (
-          <PhoneSMSForm redirectTo={redirect} />
-        ) : (
-          <UserAuthForm redirectTo={redirect} />
-        )}
-        {phoneLoginAvailable && (
-          <Button
-            type='button'
-            variant='outline'
-            className='w-full'
-            onClick={() => setShowOtherMethods((shown) => !shown)}
-          >
-            {t(
-              showPhoneLogin
-                ? 'Other sign-in methods'
-                : 'Sign in with phone number'
-            )}
-          </Button>
-        )}
+        <div className='grid min-w-0 gap-3'>
+          {showPhoneLogin ? (
+            <PhoneSMSForm redirectTo={redirect} />
+          ) : (
+            <UserAuthForm redirectTo={redirect} />
+          )}
+          {phoneLoginAvailable && (
+            <Button
+              type='button'
+              variant='outline'
+              className='h-12 w-full rounded-md'
+              onClick={() => setShowOtherMethods((shown) => !shown)}
+            >
+              {t(
+                showPhoneLogin
+                  ? 'Other sign-in methods'
+                  : 'Sign in with phone number'
+              )}
+            </Button>
+          )}
+        </div>
 
-        <TermsFooter status={status} className='text-center' />
+        <TermsFooter status={status} className='text-left leading-relaxed' />
       </div>
     </AuthLayout>
   )

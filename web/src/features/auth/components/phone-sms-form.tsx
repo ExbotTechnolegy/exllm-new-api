@@ -208,7 +208,12 @@ export function PhoneSMSForm(props: {
 
   return (
     <>
-      <form className='space-y-3' onSubmit={finish}>
+      <form
+        className={
+          props.binding || props.registration ? 'space-y-3' : 'grid gap-4'
+        }
+        onSubmit={finish}
+      >
         <div className='space-y-2'>
           <Label htmlFor={phoneId}>{t('Phone number')} (+86)</Label>
           <Input
@@ -248,6 +253,11 @@ export function PhoneSMSForm(props: {
             <Button
               type='button'
               variant='outline'
+              className={
+                props.binding || props.registration
+                  ? undefined
+                  : 'h-auto self-stretch rounded-md'
+              }
               disabled={busy || !validPhone || cooldown > 0 || consentPending}
               onClick={() => void send()}
             >
