@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Gift, ExternalLink, Loader2, Receipt, WalletCards } from 'lucide-react'
 import { useState, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -265,17 +265,27 @@ export function RechargeFormCard({
                             </div>
                             {hasDiscount && !showActivity && (
                               <div className='text-xs font-medium text-green-600'>
-                                {getDiscountLabel(discount)}
+                                {getDiscountLabel(discount, t)}
                               </div>
                             )}
                           </div>
                           <div className='text-muted-foreground mt-1.5 w-full text-xs sm:mt-2'>
-                            Pay {formatCurrency(actualPrice)}
-                            {hasDiscount && !showActivity && savedAmount > 0 && (
-                              <span className='text-green-600'>
-                                {' '}
-                                • Save {formatCurrency(savedAmount)}
-                              </span>
+                            {hasDiscount && !showActivity && savedAmount > 0 ? (
+                              <Trans
+                                t={t}
+                                i18nKey='Pay {{amount}} <savings>• Save {{saved}}</savings>'
+                                values={{
+                                  amount: formatCurrency(actualPrice),
+                                  saved: formatCurrency(savedAmount),
+                                }}
+                                components={{
+                                  savings: <span className='text-green-600' />,
+                                }}
+                              />
+                            ) : (
+                              t('Pay {{amount}}', {
+                                amount: formatCurrency(actualPrice),
+                              })
                             )}
                           </div>
                         </Button>
@@ -299,7 +309,7 @@ export function RechargeFormCard({
                     value={localAmount}
                     onChange={(e) => handleAmountChange(e.target.value)}
                     min={minTopup}
-                    placeholder={`Minimum ${minTopup}`}
+                    placeholder={t('Minimum {{amount}}', { amount: minTopup })}
                     className='h-9 text-base sm:h-10 sm:text-lg'
                   />
                   <div className='bg-muted/30 flex min-h-9 items-center justify-between gap-2 rounded-md border px-3 lg:min-w-52'>
@@ -310,18 +320,23 @@ export function RechargeFormCard({
                       <Skeleton className='h-5 w-16' />
                     ) : (
                       <span className='text-sm font-semibold'>
-                        {rechargeQuote?.arrival_cents ? '¥' : ''}{formatCurrency(paymentAmount)}
+                        {rechargeQuote?.arrival_cents ? '¥' : ''}
+                        {formatCurrency(paymentAmount)}
                       </span>
                     )}
                   </div>
                 </div>
               </div>
 
-              {!calculating && Boolean(rechargeQuote?.bonus_cents) && rechargeQuote && (
-                <p className='text-sm font-medium'>
-                  实付 ¥{formatCurrency(rechargeQuote.payment_cents / 100)} ＋ 赠送 ¥{formatCurrency(rechargeQuote.bonus_cents / 100)} ＝ 到账 ¥{formatCurrency(rechargeQuote.arrival_cents / 100)}
-                </p>
-              )}
+              {!calculating &&
+                Boolean(rechargeQuote?.bonus_cents) &&
+                rechargeQuote && (
+                  <p className='text-sm font-medium'>
+                    实付 ¥{formatCurrency(rechargeQuote.payment_cents / 100)} ＋
+                    赠送 ¥{formatCurrency(rechargeQuote.bonus_cents / 100)} ＝
+                    到账 ¥{formatCurrency(rechargeQuote.arrival_cents / 100)}
+                  </p>
+                )}
 
               <div className='space-y-2.5 sm:space-y-3'>
                 <Label className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
