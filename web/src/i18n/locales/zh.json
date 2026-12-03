@@ -22,6 +22,8 @@
     "Invoice kind and item": "票种及开票项目",
     "Invoice information not recorded": "未记录",
     "Linked orders": "关联订单数",
+    "The SMS provider is limiting requests. Please wait and try again.": "短信服务商暂时限制了发送频率，请稍后重试。",
+    "This number has reached the SMS provider's daily limit.": "该手机号已达到短信服务商的当日发送上限。",
     "Total verified payment": "实付合计",
     "Account created successfully": "账号注册成功",
     "All invoice requests": "全部申请",

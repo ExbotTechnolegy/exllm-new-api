@@ -13,9 +13,13 @@ import (
 type testPhoneSMSProvider struct {
 	pass   bool
 	checks int
+	sends  int
 }
 
-func (*testPhoneSMSProvider) send(context.Context, string, string, string) error { return nil }
+func (provider *testPhoneSMSProvider) send(context.Context, string, string, string) error {
+	provider.sends++
+	return nil
+}
 
 func (provider *testPhoneSMSProvider) check(_ context.Context, _, outID, code string) bool {
 	provider.checks++
@@ -127,4 +131,29 @@ func TestPhoneRegistrationSMSRejectsWrongExpiredAndUsedCodes(t *testing.T) {
 	_, _, err = verifyPhoneSMS(ctx, provider, phone, "000001", token, model.AuthFlowIntentRegister, AuthIdentity{})
 	require.ErrorIs(t, err, ErrPhoneSMSInvalid)
 	require.Equal(t, 2, provider.checks)
+}
+
+func TestPhoneSMSSendAllowsConsecutiveVerifiedRequests(t *testing.T) {
+	setupAuthSessionTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.ExternalIdentityClaim{}))
+	t.Setenv("EXAI_PHONE_BINDING_KEY", "test-key-not-used-outside-this-test")
+	provider := &testPhoneSMSProvider{}
+	for _, intent := range []string{model.AuthFlowIntentRegister, model.AuthFlowIntentLogin, model.AuthFlowIntentBind} {
+		var previous string
+		for range 2 {
+			token, err := startPhoneSMS(t.Context(), provider, "19900000000", intent, AuthIdentity{})
+			require.NoError(t, err)
+			require.NotEmpty(t, token)
+			require.NotEqual(t, previous, token)
+			previous = token
+		}
+	}
+	require.Equal(t, 6, provider.sends)
+}
+
+func TestPhoneSMSProviderLimitsAreDistinguished(t *testing.T) {
+	require.ErrorIs(t, phoneSMSSendError("FREQUENCY_FAIL"), ErrPhoneSMSProviderFrequency)
+	require.ErrorIs(t, phoneSMSSendError("isv.BUSINESS_LIMIT_CONTROL"), ErrPhoneSMSProviderFrequency)
+	require.ErrorIs(t, phoneSMSSendError("BUSINESS_LIMIT_CONTROL"), ErrPhoneSMSProviderDailyLimit)
+	require.ErrorIs(t, phoneSMSSendError("INVALID_PARAMETERS"), ErrPhoneSMSUnavailable)
 }

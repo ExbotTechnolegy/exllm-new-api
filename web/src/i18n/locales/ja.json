@@ -22,6 +22,8 @@
     "Invoice kind and item": "請求書の種類と項目",
     "Invoice information not recorded": "請求書情報が記録されていません",
     "Linked orders": "関連注文",
+    "The SMS provider is limiting requests. Please wait and try again.": "SMS事業者が送信頻度を一時的に制限しています。しばらくしてからお試しください。",
+    "This number has reached the SMS provider's daily limit.": "この番号はSMS事業者の1日あたりの送信上限に達しました。",
     "Total verified payment": "確認済み支払総額",
     "Account created successfully": "アカウントを作成しました",
     "All invoice requests": "すべての請求書申請",

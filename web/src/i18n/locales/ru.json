@@ -22,6 +22,8 @@
     "Invoice kind and item": "Тип и предмет счёта",
     "Invoice information not recorded": "Данные счёта не записаны",
     "Linked orders": "Связанные заказы",
+    "The SMS provider is limiting requests. Please wait and try again.": "Поставщик СМС временно ограничил частоту отправки. Повторите попытку позже.",
+    "This number has reached the SMS provider's daily limit.": "Этот номер достиг суточного лимита отправки поставщика СМС.",
     "Total verified payment": "Общая сумма подтверждённых платежей",
     "Account created successfully": "Учётная запись создана",
     "All invoice requests": "Все запросы на счёт",

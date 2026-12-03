@@ -13,35 +13,25 @@ import (
 	openapi "github.com/alibabacloud-go/darabonba-openapi/v2/utils"
 	pnvs "github.com/alibabacloud-go/dypnsapi-20170525/v3/client"
 	"github.com/alibabacloud-go/tea/dara"
-	"github.com/go-redis/redis/v8"
+	"github.com/alibabacloud-go/tea/tea"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 const (
-	PhoneSMSValidity      = 5 * time.Minute
-	PhoneSMSResendSeconds = 60
-	phoneSMSMaxAttempts   = 5
-	PhoneBindingProvider  = "exai-phone"
+	PhoneSMSValidity             = 5 * time.Minute
+	phoneProviderIntervalSeconds = 1
+	phoneSMSMaxAttempts          = 5
+	PhoneBindingProvider         = "exai-phone"
 )
 
 var (
-	ErrPhoneSMSUnavailable = errors.New("phone SMS is unavailable")
-	ErrPhoneSMSLimited     = errors.New("phone SMS is rate limited")
-	ErrPhoneSMSInvalid     = errors.New("phone SMS verification failed")
-	phonePattern           = regexp.MustCompile(`^1[3-9][0-9]{9}$`)
-	phoneCodePattern       = regexp.MustCompile(`^[0-9]{6}$`)
-	phoneSendLimit         = redis.NewScript(`
-		if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
-		for i = 2, 4 do
-			if tonumber(redis.call('GET', KEYS[i]) or '0') >= tonumber(ARGV[i]) then return 0 end
-		end
-		redis.call('SET', KEYS[1], '1', 'EX', ARGV[1])
-		for i = 2, 4 do
-			if redis.call('INCR', KEYS[i]) == 1 then redis.call('EXPIRE', KEYS[i], 3600) end
-		end
-		return 1
-	`)
+	ErrPhoneSMSUnavailable        = errors.New("phone SMS is unavailable")
+	ErrPhoneSMSProviderFrequency  = errors.New("SMS provider frequency limit")
+	ErrPhoneSMSProviderDailyLimit = errors.New("SMS provider daily limit")
+	ErrPhoneSMSInvalid            = errors.New("phone SMS verification failed")
+	phonePattern                  = regexp.MustCompile(`^1[3-9][0-9]{9}$`)
+	phoneCodePattern              = regexp.MustCompile(`^[0-9]{6}$`)
 )
 
 // The digest is stable for the life of the binding and contains no raw phone
@@ -112,14 +102,41 @@ func (provider aliyunPhoneSMS) send(ctx context.Context, phone, outID, template 
 		SignName: dara.String("恒创联众"), TemplateCode: dara.String(template),
 		TemplateParam: dara.String(`{"code":"##code##","min":"5"}`),
 		CodeType:      dara.Int64(1), CodeLength: dara.Int64(6), ValidTime: dara.Int64(int64(PhoneSMSValidity / time.Second)),
-		Interval: dara.Int64(PhoneSMSResendSeconds), DuplicatePolicy: dara.Int64(1),
+		Interval: dara.Int64(phoneProviderIntervalSeconds), DuplicatePolicy: dara.Int64(1),
 		ReturnVerifyCode: dara.Bool(false), AutoRetry: dara.Int64(0),
 	}, &dara.RuntimeOptions{})
-	if err != nil || res == nil || res.Body == nil || res.Body.Success == nil || !*res.Body.Success ||
-		res.Body.Code == nil || *res.Body.Code != "OK" {
+	if err != nil {
+		var sdkErr *tea.SDKError
+		var daraErr *dara.SDKError
+		switch {
+		case errors.As(err, &sdkErr):
+			return phoneSMSSendError(dara.StringValue(sdkErr.Code))
+		case errors.As(err, &daraErr):
+			return phoneSMSSendError(dara.StringValue(daraErr.Code))
+		default:
+			return ErrPhoneSMSUnavailable
+		}
+	}
+	if res == nil || res.Body == nil {
 		return ErrPhoneSMSUnavailable
 	}
+	if !dara.BoolValue(res.Body.Success) || dara.StringValue(res.Body.Code) != "OK" {
+		return phoneSMSSendError(dara.StringValue(res.Body.Code))
+	}
 	return nil
+}
+
+func phoneSMSSendError(code string) error {
+	switch code {
+	case "FREQUENCY_FAIL", "biz.FREQUENCY":
+		return ErrPhoneSMSProviderFrequency
+	case "BUSINESS_LIMIT_CONTROL":
+		return ErrPhoneSMSProviderDailyLimit
+	case "isv.BUSINESS_LIMIT_CONTROL", "LimitExceeded.SmsCode":
+		return ErrPhoneSMSProviderFrequency
+	default:
+		return ErrPhoneSMSUnavailable
+	}
 }
 
 func (provider aliyunPhoneSMS) check(ctx context.Context, phone, outID, code string) bool {
@@ -134,26 +151,19 @@ func (provider aliyunPhoneSMS) check(ctx context.Context, phone, outID, code str
 		res.Body.Model.VerifyResult != nil && *res.Body.Model.VerifyResult == "PASS"
 }
 
-func StartPhoneSMS(ctx context.Context, rawPhone, intent, ip string, identity AuthIdentity) (string, error) {
+func StartPhoneSMS(ctx context.Context, rawPhone, intent string, identity AuthIdentity) (string, error) {
 	if !PhoneSMSEnabled() {
 		return "", ErrPhoneSMSUnavailable
 	}
-	phone, subject, err := PhoneSubject(rawPhone)
+	provider, err := newAliyunPhoneSMS()
 	if err != nil {
 		return "", err
 	}
-	ipKey := common.GenerateHMACWithKey([]byte(os.Getenv("EXAI_PHONE_BINDING_KEY")), "exai-phone-ip:"+ip)
-	allowed, err := phoneSendLimit.Run(ctx, common.RDB, []string{
-		"exai:{phone-sms}:cooldown:" + subject, "exai:{phone-sms}:phone:" + subject,
-		"exai:{phone-sms}:ip:" + ipKey, "exai:{phone-sms}:global",
-	}, PhoneSMSResendSeconds, 5, 12, 200).Int()
-	if err != nil {
-		return "", ErrPhoneSMSUnavailable
-	}
-	if allowed != 1 {
-		return "", ErrPhoneSMSLimited
-	}
-	provider, err := newAliyunPhoneSMS()
+	return startPhoneSMS(ctx, provider, rawPhone, intent, identity)
+}
+
+func startPhoneSMS(ctx context.Context, provider phoneSMSProvider, rawPhone, intent string, identity AuthIdentity) (string, error) {
+	phone, subject, err := PhoneSubject(rawPhone)
 	if err != nil {
 		return "", err
 	}

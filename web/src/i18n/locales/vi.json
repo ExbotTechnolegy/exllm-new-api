@@ -22,6 +22,8 @@
     "Invoice kind and item": "Loại và nội dung hóa đơn",
     "Invoice information not recorded": "Thông tin hóa đơn chưa được ghi lại",
     "Linked orders": "Đơn hàng liên kết",
+    "The SMS provider is limiting requests. Please wait and try again.": "Nhà cung cấp SMS đang tạm giới hạn tần suất gửi. Vui lòng thử lại sau.",
+    "This number has reached the SMS provider's daily limit.": "Số điện thoại này đã đạt giới hạn gửi SMS hằng ngày của nhà cung cấp.",
     "Total verified payment": "Tổng thanh toán đã xác minh",
     "Account created successfully": "Đã tạo tài khoản thành công",
     "All invoice requests": "Tất cả yêu cầu hóa đơn",

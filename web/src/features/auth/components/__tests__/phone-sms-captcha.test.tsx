@@ -26,7 +26,12 @@ const requests = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: requests }))
 vi.mock('@/hooks/use-status', () => ({ useStatus: () => ({ status: null }) }))
 vi.mock('@/features/security/hooks/use-account-security', () => ({
-  useAccountSecurity: () => ({ pending: false }),
+  useAccountSecurity: () => ({
+    pending: false,
+    verify: async () => 'test-proof',
+    run: (action: (signal: AbortSignal) => Promise<unknown>) =>
+      action(new AbortController().signal),
+  }),
 }))
 vi.mock('../../hooks/use-auth-redirect', () => ({
   useAuthRedirect: () => ({}),
@@ -36,58 +41,71 @@ vi.mock(
   () => ({ SecureVerificationDialog: () => null })
 )
 
-it('requires a fresh image answer before sending an SMS', async () => {
-  requests.get
-    .mockResolvedValueOnce({
-      data: { success: true, data: { id: 'first', image: 'aW1hZ2U=' } },
+it.each([
+  { props: {}, url: '/api/user/login/phone/send' },
+  { props: { registration: true }, url: '/api/user/register/phone/send' },
+  { props: { binding: true }, url: '/api/user/phone/send' },
+])(
+  'requires a fresh image for $url and allows immediate resend',
+  async ({ props, url }) => {
+    requests.get
+      .mockResolvedValueOnce({
+        data: { success: true, data: { id: 'first', image: 'aW1hZ2U=' } },
+      })
+      .mockResolvedValue({
+        data: { success: true, data: { id: 'next', image: 'bmV3' } },
+      })
+    requests.post.mockResolvedValue({
+      data: { success: true, data: { flow_token: 'flow', resend_after: 60 } },
     })
-    .mockResolvedValueOnce({
-      data: { success: true, data: { id: 'second', image: 'bmV3' } },
+    render(<PhoneSMSForm {...props} />)
+    const send = screen.getByRole('button', { name: 'Send code' })
+    fireEvent.change(screen.getByRole('textbox', { name: /phone number/i }), {
+      target: { value: '13800000000' },
     })
-  requests.post.mockResolvedValueOnce({
-    data: { success: true, data: { flow_token: 'flow', resend_after: 60 } },
-  })
-  render(<PhoneSMSForm />)
-  const send = screen.getByRole('button', { name: 'Send code' })
-  fireEvent.change(screen.getByRole('textbox', { name: /phone number/i }), {
-    target: { value: '13800000000' },
-  })
-  await screen.findByRole('img', { name: 'Image verification code' })
-  expect(send).toBeDisabled()
-  const refresh = screen.getByRole('button', {
-    name: 'Refresh verification image',
-  })
-  for (const action of [send, refresh]) {
-    expect(action).toHaveClass('h-12', 'w-[132px]', 'max-w-[45%]')
+    await screen.findByRole('img', { name: 'Image verification code' })
+    expect(send).toBeDisabled()
+    const refresh = screen.getByRole('button', {
+      name: 'Refresh verification image',
+    })
+    for (const action of [send, refresh]) {
+      expect(action).toHaveClass('h-12', 'w-[132px]', 'max-w-[45%]')
+    }
+    const answer = screen.getByRole('textbox', {
+      name: 'Image verification code',
+    })
+    fireEvent.change(answer, { target: { value: '12345' } })
+    expect(send).toBeEnabled()
+
+    fireEvent.click(refresh)
+    await screen.findByRole('img', { name: 'Image verification code' })
+    expect(answer).toHaveValue('')
+    expect(send).toBeDisabled()
+    expect(requests.post).not.toHaveBeenCalled()
+
+    fireEvent.change(answer, { target: { value: '01234' } })
+    fireEvent.click(send)
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Verification code' })
+      ).toBeEnabled()
+    )
+    expect(requests.post).toHaveBeenCalledExactlyOnceWith(
+      url,
+      expect.objectContaining({ phone: '13800000000' }),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          'X-Phone-Captcha-Id': 'next',
+          'X-Phone-Captcha-Code': '01234',
+        }),
+      })
+    )
+    await screen.findByRole('img', { name: 'Image verification code' })
+    expect(send).toBeDisabled()
+    fireEvent.change(answer, { target: { value: '45678' } })
+    expect(send).toBeEnabled()
+    fireEvent.click(send)
+    fireEvent.click(send)
+    await waitFor(() => expect(requests.post).toHaveBeenCalledTimes(2))
   }
-  const answer = screen.getByRole('textbox', {
-    name: 'Image verification code',
-  })
-  fireEvent.change(answer, { target: { value: '12345' } })
-  expect(send).toBeEnabled()
-
-  fireEvent.click(refresh)
-  await screen.findByRole('img', { name: 'Image verification code' })
-  expect(answer).toHaveValue('')
-  expect(send).toBeDisabled()
-  expect(requests.post).not.toHaveBeenCalled()
-
-  fireEvent.change(answer, { target: { value: '01234' } })
-  fireEvent.click(send)
-  await waitFor(() =>
-    expect(
-      screen.getByRole('textbox', { name: 'Verification code' })
-    ).toBeEnabled()
-  )
-  expect(requests.post).toHaveBeenCalledExactlyOnceWith(
-    '/api/user/login/phone/send',
-    { phone: '13800000000' },
-    expect.objectContaining({
-      headers: {
-        'X-Phone-Captcha-Id': 'second',
-        'X-Phone-Captcha-Code': '01234',
-      },
-    })
-  )
-  expect(send).toBeDisabled()
-})
+)

@@ -22,6 +22,8 @@
     "Invoice kind and item": "Type et objet de la facture",
     "Invoice information not recorded": "Informations de facturation non enregistrées",
     "Linked orders": "Commandes liées",
+    "The SMS provider is limiting requests. Please wait and try again.": "Le fournisseur SMS limite temporairement les envois. Réessayez plus tard.",
+    "This number has reached the SMS provider's daily limit.": "Ce numéro a atteint la limite quotidienne du fournisseur SMS.",
     "Total verified payment": "Total des paiements vérifiés",
     "Account created successfully": "Compte créé avec succès",
     "All invoice requests": "Toutes les demandes de facture",

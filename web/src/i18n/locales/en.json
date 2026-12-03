@@ -22,6 +22,8 @@
     "Invoice kind and item": "Invoice kind and item",
     "Invoice information not recorded": "Invoice information not recorded",
     "Linked orders": "Linked orders",
+    "The SMS provider is limiting requests. Please wait and try again.": "The SMS provider is limiting requests. Please wait and try again.",
+    "This number has reached the SMS provider's daily limit.": "This number has reached the SMS provider's daily limit.",
     "Total verified payment": "Total verified payment",
     "Account created successfully": "Account created successfully",
     "All invoice requests": "All invoice requests",

@@ -164,7 +164,7 @@ func TestPhoneSMSCaptchaGatesSending(t *testing.T) {
 
 	router := gin.New()
 	router.GET("/phone/captcha", GetPhoneSMSCaptcha)
-	paths := []string{"/register/phone/send", "/login/phone/send", "/self/phone/send"}
+	paths := []string{"/register/phone/send", "/login/phone/send", "/phone/send"}
 	for _, path := range paths {
 		router.POST(path, RequirePhoneSMSCaptcha, func(c *gin.Context) {
 			c.Status(http.StatusAccepted)
@@ -207,6 +207,8 @@ func TestPhoneSMSCaptchaGatesSending(t *testing.T) {
 			id = seed()
 			server.FastForward(phoneCaptchaTTL)
 			require.Equal(t, http.StatusOK, send(path, id, "02345"))
+			require.Equal(t, http.StatusAccepted, send(path, seed(), "02345"))
+			require.Equal(t, http.StatusAccepted, send(path, seed(), "02345"))
 		})
 	}
 

@@ -2,7 +2,6 @@ package controller
 
 import (
 	"errors"
-	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
@@ -20,8 +19,10 @@ type phoneSMSRequest struct {
 
 func writePhoneSMSError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, service.ErrPhoneSMSLimited):
-		c.JSON(http.StatusTooManyRequests, gin.H{"success": false, "message": "Too many requests"})
+	case errors.Is(err, service.ErrPhoneSMSProviderFrequency):
+		common.ApiErrorT(c, "The SMS provider is limiting requests. Please wait and try again.")
+	case errors.Is(err, service.ErrPhoneSMSProviderDailyLimit):
+		common.ApiErrorT(c, "This number has reached the SMS provider's daily limit.")
 	case errors.Is(err, service.ErrPhoneSMSUnavailable):
 		common.ApiErrorT(c, "Please try again later.")
 	default:
@@ -173,10 +174,10 @@ func phoneBindingIdentity(c *gin.Context) (service.AuthIdentity, bool) {
 }
 
 func writePhoneSMSChallenge(c *gin.Context, phone, intent string, identity service.AuthIdentity) {
-	token, err := service.StartPhoneSMS(c.Request.Context(), phone, intent, c.ClientIP(), identity)
+	token, err := service.StartPhoneSMS(c.Request.Context(), phone, intent, identity)
 	if err != nil {
 		writePhoneSMSError(c, err)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"flow_token": token, "resend_after": service.PhoneSMSResendSeconds})
+	common.ApiSuccess(c, gin.H{"flow_token": token, "resend_after": 0})
 }

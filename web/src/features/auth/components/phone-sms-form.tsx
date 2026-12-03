@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -40,7 +40,6 @@ import type { ApiResponse, LoginResponse } from '../types'
 
 interface PhoneSMSStart extends AccountSecurityResult {
   flow_token: string
-  resend_after: number
 }
 
 interface PhoneCaptcha {
@@ -65,7 +64,7 @@ export function PhoneSMSForm(props: {
   const [code, setCode] = useState('')
   const [flowToken, setFlowToken] = useState('')
   const [busy, setBusy] = useState(false)
-  const [cooldown, setCooldown] = useState(0)
+  const sending = useRef(false)
   const [captchaKey, setCaptchaKey] = useState(0)
   const [captcha, setCaptcha] = useState<PhoneCaptcha>()
   const [imageCode, setImageCode] = useState('')
@@ -77,18 +76,11 @@ export function PhoneSMSForm(props: {
     : []
   const consentPending = legalDocuments.length > 0 && !agreed
 
-  useEffect(() => {
-    if (cooldown === 0) return
-    const timer = window.setTimeout(() => setCooldown(0), cooldown * 1000)
-    return () => window.clearTimeout(timer)
-  }, [cooldown])
-
   const validPhone = /^(?:\+86)?1[3-9][0-9]{9}$/.test(phone.trim())
-  const showCaptcha = validPhone && cooldown === 0
   const captchaReady = Boolean(captcha && /^[0-9]{5}$/.test(imageCode))
 
   useEffect(() => {
-    if (!showCaptcha) return
+    if (!validPhone) return
     const controller = new AbortController()
     void api
       .get<{ success: boolean; message?: string; data?: PhoneCaptcha }>(
@@ -110,7 +102,7 @@ export function PhoneSMSForm(props: {
         if (!controller.signal.aborted) handleServerError(error)
       })
     return () => controller.abort()
-  }, [showCaptcha, captchaKey])
+  }, [validPhone, captchaKey])
 
   function refreshCaptcha() {
     setCaptcha(undefined)
@@ -134,14 +126,13 @@ export function PhoneSMSForm(props: {
       !captcha ||
       !captchaReady ||
       busy ||
+      sending.current ||
       security.pending ||
-      cooldown > 0 ||
       consentPending
     ) {
       return
     }
-    setCode('')
-    setFlowToken('')
+    sending.current = true
     setBusy(true)
     const captchaHeaders = {
       'X-Phone-Captcha-Id': captcha.id,
@@ -186,13 +177,14 @@ export function PhoneSMSForm(props: {
         result = requireServerSuccess(response.data).data as PhoneSMSStart
       }
       if (result) {
+        setCode('')
         setFlowToken(result.flow_token)
-        setCooldown(result.resend_after)
       }
     } catch (error) {
       handleServerError(error)
     } finally {
       refreshCaptcha()
+      sending.current = false
       setBusy(false)
     }
   }
@@ -281,7 +273,7 @@ export function PhoneSMSForm(props: {
             }}
           />
         </div>
-        {showCaptcha && (
+        {validPhone && (
           <div className='space-y-2'>
             <Label htmlFor={captchaId}>{t('Image verification code')}</Label>
             <div className='flex gap-2'>
@@ -335,13 +327,7 @@ export function PhoneSMSForm(props: {
               type='button'
               variant='outline'
               className={cn(codeActionClass, 'rounded-md')}
-              disabled={
-                busy ||
-                !validPhone ||
-                !captchaReady ||
-                cooldown > 0 ||
-                consentPending
-              }
+              disabled={busy || !validPhone || !captchaReady || consentPending}
               onClick={() => void send()}
             >
               {t('Send code')}
