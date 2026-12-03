@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useSearch } from '@tanstack/react-router'
 import { useMemo, useCallback, useState } from 'react'
 
 import { useDebounce } from '@/hooks/use-debounce'
@@ -32,7 +33,7 @@ import {
 import { filterAndSortModels, extractAllTags } from '../lib/filters'
 import type { ModelOrder, PricingModel, TokenUnit } from '../types'
 
-export type FilterState = {
+type FilterState = {
   search?: string
   sort?: string
   vendor?: string
@@ -52,12 +53,20 @@ function normalizeViewMode(value: unknown): ViewMode {
   return VIEW_MODES.CARD
 }
 
-export function useFilters(
-  models: PricingModel[],
-  modelOrder?: ModelOrder,
-  initialFilters: FilterState = {}
-) {
-  const [filterState, setFilterState] = useState<FilterState>(initialFilters)
+export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
+  const search = useSearch({ from: '/pricing/' })
+  const [filterState, setFilterState] = useState<FilterState>(() => ({
+    search: search.search,
+    sort: search.sort,
+    vendor: search.vendor,
+    group: search.group,
+    quotaType: search.quotaType,
+    endpointType: search.endpointType,
+    tag: search.tag,
+    tokenUnit: search.tokenUnit,
+    view: search.view,
+    rechargePrice: search.rechargePrice,
+  }))
 
   const searchInput = filterState.search || ''
   const debouncedSearchInput = useDebounce(searchInput, 200)

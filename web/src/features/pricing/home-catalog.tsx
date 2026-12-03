@@ -16,57 +16,257 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
-import { PricingCatalog } from '@/features/pricing/catalog'
-import type { ModelDetailsDrawerProps } from '@/features/pricing/components/model-details'
-import { useStatus } from '@/hooks/use-status'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { getStatus } from '@/lib/api'
 import { getModuleAccessFromStatus } from '@/lib/nav-modules'
-import { statusQueryOptions } from '@/lib/status-query'
+import { requireServerSuccess } from '@/lib/server-error-message'
+import { mapStatusDataToConfig } from '@/lib/status-query'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
-const LazyDetailsDrawer = lazy(async () => {
-  const { ModelDetailsDrawer } =
-    await import('@/features/pricing/components/model-details')
-  return { default: ModelDetailsDrawer }
-})
+import { getPricing } from './api'
+import { DEFAULT_TOKEN_UNIT, EXCLUDED_GROUPS, SORT_OPTIONS } from './constants'
+import { useBillingTime } from './hooks/use-billing-time'
+import { getDynamicPricingSummary } from './lib/dynamic-price'
+import { filterByGroup, sortModels } from './lib/filters'
+import { getDisplayGroupRatio, isTokenBasedModel } from './lib/model-helpers'
+import { withBasePricing } from './lib/plugin-pricing'
+import { formatPrice, formatRequestPrice } from './lib/price'
+import type { PriceType, PricingModel } from './types'
 
-function HomeDetailsDrawer(props: ModelDetailsDrawerProps) {
+const priceColumns = [
+  { name: 'Input', type: 'input', fields: ['inputPrice'] },
+  { name: 'Output', type: 'output', fields: ['outputPrice'] },
+  {
+    name: 'Cache Write',
+    type: 'create_cache',
+    fields: ['cacheCreatePrice', 'cacheCreate1hPrice', 'cacheCreate12hPrice'],
+  },
+  { name: 'Cache Read', type: 'cache', fields: ['cacheReadPrice'] },
+] as const
+
+function HomePriceRow(props: { model: PricingModel; group: string }) {
+  const { t } = useTranslation()
+  const model = withBasePricing(props.model)
+  const billingTime = useBillingTime(model.billing_expr)
+  const dynamic = getDynamicPricingSummary(model, {
+    preferStandardTier: true,
+    tokenUnit: DEFAULT_TOKEN_UNIT,
+    groupRatioMultiplier: getDisplayGroupRatio(model, props.group),
+    now: billingTime === undefined ? undefined : new Date(billingTime),
+  })
+  const tokenUnit = t('{{unit}} tokens', { unit: '1M' })
+  const requestPrice = dynamic?.entries.find(
+    (entry) => entry.unit === 'request' || entry.unit === 'image'
+  )
+  let perCall: string | undefined
+  if (
+    dynamic &&
+    !dynamic.isTaskUsage &&
+    !dynamic.isMixedBilling &&
+    requestPrice
+  ) {
+    perCall = `${requestPrice.formattedRange ?? requestPrice.formatted} / ${t(requestPrice.unit === 'image' ? 'Per image' : 'Per-call')}`
+  } else if (
+    !dynamic &&
+    model.quota_type === 1 &&
+    typeof model.model_price === 'number'
+  ) {
+    perCall = `${formatRequestPrice(model, false, 1, 1, props.group)} / ${t('Per-call')}`
+  }
+  const showDetails = Boolean(
+    dynamic &&
+    (dynamic.isTaskUsage ||
+      dynamic.isSpecialExpression ||
+      dynamic.isMixedBilling ||
+      dynamic.hasRequestRules ||
+      dynamic.tierCount > 1)
+  )
+  const link = `/pricing/${encodeURIComponent(model.model_name)}?group=${encodeURIComponent(props.group)}`
+
+  function staticPrice(type: PriceType): string | undefined {
+    if (dynamic || model.billing_usage_schema || !isTokenBasedModel(model)) {
+      return undefined
+    }
+    if (type === 'cache' && model.cache_ratio == null) return undefined
+    if (type === 'create_cache' && model.create_cache_ratio == null) {
+      return undefined
+    }
+    return formatPrice(
+      model,
+      type,
+      DEFAULT_TOKEN_UNIT,
+      false,
+      1,
+      1,
+      props.group
+    )
+  }
+
   return (
-    <Suspense fallback={null}>
-      <LazyDetailsDrawer {...props} />
-    </Suspense>
+    <TableRow>
+      <TableHead scope='row'>
+        <a className='home-model-id' href={link}>
+          {model.model_name}
+        </a>
+        {perCall && <small>{perCall}</small>}
+        {dynamic?.isTimePricing && <small>{t('Current period price')}</small>}
+        {showDetails && (
+          <a className='home-price-detail' href={link}>
+            {t('View details')}
+          </a>
+        )}
+      </TableHead>
+      {priceColumns.map((column) => {
+        const prices =
+          dynamic && !dynamic.isTaskUsage && !dynamic.isMixedBilling
+            ? dynamic.entries.filter(
+                (entry) =>
+                  entry.unit === 'token' &&
+                  column.fields.some((field) => field === entry.field)
+              )
+            : []
+        const price = staticPrice(column.type)
+        return (
+          <TableCell key={column.type} data-label={t(column.name)}>
+            {prices.map((entry) => (
+              <div className='home-price-value' key={entry.key}>
+                {column.type === 'create_cache' && (
+                  <small>{t(entry.shortLabel)}</small>
+                )}
+                {entry.formattedRange ?? entry.formatted}
+                <small> / {tokenUnit}</small>
+              </div>
+            ))}
+            {price && (
+              <div className='home-price-value'>
+                {price}
+                <small> / {tokenUnit}</small>
+              </div>
+            )}
+            {!prices.length && !price && (
+              <span className='home-price-empty'>—</span>
+            )}
+          </TableCell>
+        )
+      })}
+    </TableRow>
   )
 }
 
 export function HomeModelCatalog() {
   const { t } = useTranslation()
-  const { status, loading, error } = useStatus()
-  const queryClient = useQueryClient()
-  if (loading) return <p role='status'>{t('Loading...')}</p>
-  if (error || !status) {
+  const [selectedGroup, setSelectedGroup] = useState('')
+  const query = useQuery({
+    queryKey: ['home-public-pricing'],
+    queryFn: async ({ signal }) => {
+      const config = {
+        signal,
+        timeout: 8000,
+        skipAuthRefresh: true,
+        skipErrorHandler: true,
+        skipBusinessError: true,
+      }
+      const [status, pricing] = await Promise.allSettled([
+        getStatus(config),
+        getPricing(config),
+      ])
+      if (status.status === 'rejected') throw status.reason
+      const access = getModuleAccessFromStatus(status.value, 'pricing')
+      if (!access.enabled || access.requireAuth) return null
+      if (pricing.status === 'rejected') throw pricing.reason
+      useSystemConfigStore
+        .getState()
+        .setConfig(mapStatusDataToConfig(status.value))
+      return requireServerSuccess(pricing.value)
+    },
+  })
+
+  if (query.isPending) return <p role='status'>{t('Loading...')}</p>
+  if (query.isError) {
     return (
-      <div role='alert' className='flex flex-wrap items-center gap-3 py-3'>
+      <div className='home-price-error' role='alert'>
         <p>{t('Failed to load')}</p>
-        <Button
+        <button
+          className='btn'
           type='button'
-          variant='outline'
-          onClick={() =>
-            void queryClient.refetchQueries({
-              queryKey: statusQueryOptions.queryKey,
-            })
-          }
+          onClick={() => void query.refetch()}
         >
           {t('Retry')}
-        </Button>
+        </button>
       </div>
     )
   }
-  const access = getModuleAccessFromStatus(status, 'pricing')
-  if (!access.enabled || access.requireAuth) {
-    return <p className='text-muted-foreground'>{t('No models available')}</p>
-  }
-  return <PricingCatalog embedded DetailsDrawer={HomeDetailsDrawer} />
+  const pricing = query.data
+  if (!pricing) return <p>{t('No models available')}</p>
+
+  const usedGroups = new Set(
+    pricing.data.flatMap((model) => model.enable_groups || [])
+  )
+  const groups = Object.entries(pricing.usable_group).filter(
+    ([key]) => usedGroups.has(key) && !EXCLUDED_GROUPS.includes(key)
+  )
+  const group = groups.some(([key]) => key === selectedGroup)
+    ? selectedGroup
+    : groups[0]?.[0]
+  if (!group) return <p>{t('No models available')}</p>
+  const models = sortModels(
+    filterByGroup(pricing.data, group),
+    SORT_OPTIONS.RECOMMENDED,
+    pricing.model_order
+  )
+
+  return (
+    <>
+      <fieldset className='home-price-groups'>
+        <legend>{t('Choose Group')}</legend>
+        <div>
+          {groups.map(([key, name]) => (
+            <label key={key}>
+              <input
+                type='radio'
+                name='home-price-group'
+                checked={key === group}
+                onChange={() => setSelectedGroup(key)}
+              />
+              <span>{name || key}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className='home-price-table'>
+        <Table withContainer={false} aria-label={t('Pricing by Group')}>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope='col'>{t('Model')} ID</TableHead>
+              {priceColumns.map((column) => (
+                <TableHead key={column.type} scope='col'>
+                  {t(column.name)}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {models.map((model) => (
+              <HomePriceRow
+                key={model.model_name}
+                group={group}
+                model={{ ...model, group_ratio: pricing.group_ratio }}
+              />
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </>
+  )
 }

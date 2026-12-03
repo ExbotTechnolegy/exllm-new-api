@@ -25,7 +25,6 @@ import { ThemeProvider } from '@/context/theme-provider'
 import { HomeModelCatalog } from '@/features/pricing/home-catalog'
 
 import zhCN from './i18n/locales/zh.json'
-import './styles/index.css'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
