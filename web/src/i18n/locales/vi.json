@@ -6672,6 +6672,7 @@
     "The # Changelog heading is missing": "Thiếu tiêu đề # Changelog",
     "The access token lacks the required permission": "Token truy cập thiếu quyền cần thiết",
     "The access token lacks the required permission: {{scope}}": "Token truy cập thiếu quyền cần thiết: {{scope}}",
+    "The account for this phone number was deleted. Sign up again.": "Tài khoản gắn với số điện thoại này đã bị xóa. Vui lòng đăng ký lại.",
     "The action details are invalid.": "Thông tin thao tác không hợp lệ.",
     "The adjusted price is outside the supported range.": "Giá sau quy đổi nằm ngoài phạm vi hỗ trợ.",
     "The admin configured three groups and one special ratio rule:": "Quản trị viên đã cấu hình ba nhóm và một quy tắc hệ số đặc biệt:",

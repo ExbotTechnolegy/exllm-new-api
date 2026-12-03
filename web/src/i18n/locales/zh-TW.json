@@ -6672,6 +6672,7 @@
     "The # Changelog heading is missing": "缺少 # Changelog 標題",
     "The access token lacks the required permission": "存取令牌缺少所需權限",
     "The access token lacks the required permission: {{scope}}": "存取權杖缺少所需權限：{{scope}}",
+    "The account for this phone number was deleted. Sign up again.": "此手機號碼的舊帳號已註銷，請重新註冊。",
     "The action details are invalid.": "操作資訊無效。",
     "The adjusted price is outside the supported range.": "換算後的價格超出支援範圍。",
     "The admin configured three groups and one special ratio rule:": "管理員設定了三個分組和一條特殊倍率規則：",

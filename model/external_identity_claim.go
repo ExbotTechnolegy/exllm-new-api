@@ -10,9 +10,15 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const ExternalIdentityProviderTelegram = "telegram"
+const (
+	ExternalIdentityProviderTelegram  = "telegram"
+	ExternalIdentityProviderEXAIPhone = "exai-phone"
+)
 
-var ErrExternalIdentityAlreadyClaimed = errors.New("external identity is already claimed")
+var (
+	ErrExternalIdentityAlreadyClaimed      = errors.New("external identity is already claimed")
+	ErrPhoneRegistrationCodeBeforeDeletion = errors.New("phone registration requires a code requested after deletion")
+)
 
 // ExternalIdentityClaim is the durable ownership record for an identity issued
 // by an external provider. The two unique indexes make both the provider
@@ -66,6 +72,54 @@ func ClaimExternalIdentityWithTx(tx *gorm.DB, provider, subject string, userId i
 		return ErrExternalIdentityAlreadyClaimed
 	}
 	return nil
+}
+
+// ClaimPhoneIdentityForRegistrationWithTx is used only after verifying a new
+// registration challenge. A claim held by an existing account stays with it
+// unless the account was already deleted when that challenge started.
+func ClaimPhoneIdentityForRegistrationWithTx(tx *gorm.DB, subject string, userID int, challengeStartedAt time.Time) error {
+	var claim ExternalIdentityClaim
+	err := tx.Where("provider = ? AND subject = ?", ExternalIdentityProviderEXAIPhone, subject).Take(&claim).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ClaimExternalIdentityWithTx(tx, ExternalIdentityProviderEXAIPhone, subject, userID)
+	}
+	if err != nil {
+		return err
+	}
+	var owner User
+	err = lockForUpdate(tx.Unscoped()).Select("id", "deleted_at").Take(&owner, claim.UserId).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && !owner.DeletedAt.Valid) {
+		return ErrExternalIdentityAlreadyClaimed
+	}
+	if err != nil {
+		return err
+	}
+	if !challengeStartedAt.After(owner.DeletedAt.Time) {
+		return ErrPhoneRegistrationCodeBeforeDeletion
+	}
+
+	// Both the claim and the new user are committed with the one-time flow.
+	// A concurrent registration cannot overwrite a transfer by another flow.
+	result := tx.Model(&ExternalIdentityClaim{}).Where("id = ? AND user_id = ?", claim.Id, claim.UserId).
+		Updates(map[string]any{"user_id": userID, "created_at": time.Now(), "phone_ciphertext": ""})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrExternalIdentityAlreadyClaimed
+	}
+	return nil
+}
+
+// PhoneIdentityRegistrationState is used for guidance after SMS verification.
+// It never grants authorization to transfer a claim.
+func PhoneIdentityRegistrationState(subject string) (claimed, deleted bool, err error) {
+	var owner struct{ DeletedAt gorm.DeletedAt }
+	result := DB.Model(&ExternalIdentityClaim{}).Select("users.deleted_at").
+		Joins("LEFT JOIN users ON users.id = external_identity_claims.user_id").
+		Where("external_identity_claims.provider = ? AND external_identity_claims.subject = ?", ExternalIdentityProviderEXAIPhone, subject).
+		Find(&owner)
+	return result.RowsAffected > 0, owner.DeletedAt.Valid, result.Error
 }
 
 func ReleaseExternalIdentityWithTx(tx *gorm.DB, provider string, userId int) error {

@@ -69,7 +69,7 @@ func PhoneRegister(c *gin.Context) {
 			common.ApiErrorT(c, "This phone number is already linked. Sign in to your existing account.")
 			return
 		}
-		if errors.Is(err, model.ErrAuthFlowExpired) || errors.Is(err, model.ErrAuthFlowConsumed) || errors.Is(err, model.ErrAuthFlowInvalid) {
+		if errors.Is(err, model.ErrPhoneRegistrationCodeBeforeDeletion) || errors.Is(err, model.ErrAuthFlowExpired) || errors.Is(err, model.ErrAuthFlowConsumed) || errors.Is(err, model.ErrAuthFlowInvalid) {
 			writePhoneSMSError(c, err)
 			return
 		}
@@ -86,11 +86,11 @@ func createPhoneRegistration(c *gin.Context, token string, match model.AuthFlowM
 	user := model.User{
 		Username: username, DisplayName: username, InviterId: inviterID, Role: common.RoleCommonUser,
 	}
-	_, err := model.ConsumeAuthFlowWithAction(token, match, func(tx *gorm.DB, _ *model.AuthFlow) error {
+	_, err := model.ConsumeAuthFlowWithAction(token, match, func(tx *gorm.DB, flow *model.AuthFlow) error {
 		if err := user.InsertWithTx(tx, inviterID); err != nil {
 			return err
 		}
-		if err := model.ClaimExternalIdentityWithTx(tx, service.PhoneBindingProvider, subject, user.Id); err != nil {
+		if err := model.ClaimPhoneIdentityForRegistrationWithTx(tx, subject, user.Id, flow.ExpiresAt.Add(-service.PhoneSMSValidity)); err != nil {
 			return err
 		}
 		if err := service.StoreVerifiedPhoneContact(tx, user.Id, subject, phone); err != nil {

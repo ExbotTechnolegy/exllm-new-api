@@ -6672,6 +6672,7 @@
     "The # Changelog heading is missing": "# Changelog 見出しがありません",
     "The access token lacks the required permission": "アクセストークンに必要な権限がありません",
     "The access token lacks the required permission: {{scope}}": "アクセストークンに必要な権限がありません：{{scope}}",
+    "The account for this phone number was deleted. Sign up again.": "この電話番号のアカウントは削除されました。再登録してください。",
     "The action details are invalid.": "操作の詳細が無効です。",
     "The adjusted price is outside the supported range.": "換算後の価格が対応範囲を超えています。",
     "The admin configured three groups and one special ratio rule:": "管理者は3つのグループと1つの特別倍率ルールを設定しました：",

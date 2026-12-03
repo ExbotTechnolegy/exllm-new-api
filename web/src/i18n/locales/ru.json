@@ -6672,6 +6672,7 @@
     "The # Changelog heading is missing": "Нет заголовка # Changelog",
     "The access token lacks the required permission": "У токена доступа нет нужного права",
     "The access token lacks the required permission: {{scope}}": "У токена доступа нет нужного разрешения: {{scope}}",
+    "The account for this phone number was deleted. Sign up again.": "Аккаунт с этим номером удалён. Зарегистрируйтесь заново.",
     "The action details are invalid.": "Недопустимые параметры действия.",
     "The adjusted price is outside the supported range.": "Цена после пересчёта выходит за допустимые пределы.",
     "The admin configured three groups and one special ratio rule:": "Администратор настроил три группы и одно правило особого коэффициента:",

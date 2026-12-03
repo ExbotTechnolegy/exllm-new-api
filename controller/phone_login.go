@@ -55,21 +55,19 @@ func PhoneLogin(c *gin.Context) {
 		writePhoneSMSError(c, err)
 		return
 	}
-	if proof.LoginUserID <= 0 || proof.LoginAuthVersion <= 0 {
+	user, err := model.GetSelfUserById(proof.LoginUserID)
+	if err != nil || proof.LoginAuthVersion <= 0 || user.Status != common.UserStatusEnabled || user.Role != common.RoleCommonUser || user.AuthVersion != proof.LoginAuthVersion {
 		if common.RegisterEnabled && service.PhoneRegistrationEnabled() {
-			var count int64
-			err := model.DB.Model(&model.ExternalIdentityClaim{}).
-				Where("provider = ? AND subject = ?", service.PhoneBindingProvider, proof.Subject).Count(&count).Error
-			if err == nil && count == 0 {
+			claimed, deleted, err := model.PhoneIdentityRegistrationState(proof.Subject)
+			if err == nil && deleted {
+				common.ApiErrorT(c, "The account for this phone number was deleted. Sign up again.")
+				return
+			}
+			if err == nil && !claimed {
 				common.ApiErrorT(c, "This phone number is not registered. Sign up first.")
 				return
 			}
 		}
-		writePhoneSMSError(c, service.ErrPhoneSMSInvalid)
-		return
-	}
-	user, err := model.GetSelfUserById(proof.LoginUserID)
-	if err != nil || user.Status != common.UserStatusEnabled || user.Role != common.RoleCommonUser || user.AuthVersion != proof.LoginAuthVersion {
 		writePhoneSMSError(c, service.ErrPhoneSMSInvalid)
 		return
 	}

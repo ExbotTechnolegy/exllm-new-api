@@ -22,7 +22,7 @@ const (
 	PhoneSMSValidity             = 5 * time.Minute
 	phoneProviderIntervalSeconds = 1
 	phoneSMSMaxAttempts          = 5
-	PhoneBindingProvider         = "exai-phone"
+	PhoneBindingProvider         = model.ExternalIdentityProviderEXAIPhone
 )
 
 var (

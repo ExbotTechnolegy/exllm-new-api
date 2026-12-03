@@ -160,6 +160,143 @@ func TestPhoneRegistrationCreatesOneAccountPerPhone(t *testing.T) {
 	require.EqualValues(t, 2, count)
 }
 
+func TestPhoneRegistrationReusesOnlyDeletedOwnerAfterNewChallenge(t *testing.T) {
+	t.Setenv("EXAI_PHONE_BINDING_KEY", "local-test-binding-key-32-bytes-long")
+	phone, subject, err := service.PhoneSubject("19900000021")
+	require.NoError(t, err)
+	for _, engine := range []struct {
+		name, env string
+		dbType    common.DatabaseType
+		open      func(string) gorm.Dialector
+	}{
+		{"sqlite", "", common.DatabaseTypeSQLite, sqlite.Open},
+		{"mysql", "EXAI_REUSE_MYSQL_DSN", common.DatabaseTypeMySQL, mysql.Open},
+		{"postgres", "EXAI_REUSE_POSTGRES_DSN", common.DatabaseTypePostgreSQL, postgres.Open},
+	} {
+		t.Run(engine.name, func(t *testing.T) {
+			dsn := ":memory:"
+			if engine.env != "" {
+				dsn = os.Getenv(engine.env)
+				if dsn == "" {
+					t.Skip("isolated database is not configured: " + engine.env)
+				}
+			}
+			db, err := gorm.Open(engine.open(dsn), &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			if engine.name == "sqlite" {
+				sqlDB.SetMaxOpenConns(1)
+			}
+			previousDB, previousLogDB := model.DB, model.LOG_DB
+			previousType, previousRedis := common.MainDatabaseType(), common.RedisEnabled
+			previousToken, previousQuota := constant.GenerateDefaultToken, common.QuotaForNewUser
+			model.DB, model.LOG_DB = db, db
+			common.SetMainDatabaseType(engine.dbType)
+			common.RedisEnabled = false
+			constant.GenerateDefaultToken, common.QuotaForNewUser = false, 2500
+			t.Cleanup(func() {
+				model.DB, model.LOG_DB = previousDB, previousLogDB
+				common.SetMainDatabaseType(previousType)
+				common.RedisEnabled = previousRedis
+				constant.GenerateDefaultToken, common.QuotaForNewUser = previousToken, previousQuota
+				_ = sqlDB.Close()
+			})
+			require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}, &model.Log{}, &model.AuthFlow{}, &model.ExternalIdentityClaim{}))
+			old := model.User{Username: "retired-phone-user", Quota: 75000, Role: common.RoleCommonUser, Status: common.UserStatusEnabled}
+			require.NoError(t, db.Create(&old).Error)
+			require.NoError(t, db.Create(&model.Token{UserId: old.Id, Name: "old token", Key: "synthetic-old-token"}).Error)
+			require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+				return model.ClaimExternalIdentityWithTx(tx, service.PhoneBindingProvider, subject, old.Id)
+			}))
+
+			match := model.AuthFlowMatch{Purpose: model.AuthFlowPurposePhoneSMS, Intent: model.AuthFlowIntentRegister}
+			newFlow := func(sentAt time.Time) string {
+				t.Helper()
+				token, _, err := model.CreateAuthFlow(model.AuthFlowCreate{
+					Purpose: match.Purpose, Intent: match.Intent, ExpiresAt: sentAt.Add(service.PhoneSMSValidity),
+				})
+				require.NoError(t, err)
+				return token
+			}
+			register := func(token, verifiedPhone string) (*model.User, error) {
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodPost, "/api/user/register/phone", nil)
+				return createPhoneRegistration(c, token, match, subject, verifiedPhone, "")
+			}
+
+			_, err = register(newFlow(time.Now()), phone)
+			require.ErrorIs(t, err, model.ErrExternalIdentityAlreadyClaimed)
+			require.NoError(t, db.Model(&old).Update("status", common.UserStatusDisabled).Error)
+			_, err = register(newFlow(time.Now()), phone)
+			require.ErrorIs(t, err, model.ErrExternalIdentityAlreadyClaimed)
+			claimed, deleted, err := model.PhoneIdentityRegistrationState(subject)
+			require.NoError(t, err)
+			require.True(t, claimed)
+			require.False(t, deleted)
+
+			deletedAt := time.Now().Add(-time.Minute).Truncate(time.Second)
+			require.NoError(t, db.Model(&old).Update("deleted_at", deletedAt).Error)
+			claimed, deleted, err = model.PhoneIdentityRegistrationState(subject)
+			require.NoError(t, err)
+			require.True(t, claimed)
+			require.True(t, deleted)
+			_, err = register(newFlow(deletedAt.Add(-time.Second)), phone)
+			require.ErrorIs(t, err, model.ErrPhoneRegistrationCodeBeforeDeletion)
+
+			_, err = register(newFlow(time.Now()), "19900000022")
+			require.ErrorIs(t, err, service.ErrPhoneSMSInvalid)
+			var claim model.ExternalIdentityClaim
+			require.NoError(t, db.Where("provider = ? AND subject = ?", service.PhoneBindingProvider, subject).Take(&claim).Error)
+			require.Equal(t, old.Id, claim.UserId)
+
+			type attempt struct {
+				account *model.User
+				token   string
+				err     error
+			}
+			results := make(chan attempt, 2)
+			for range 2 {
+				token := newFlow(time.Now())
+				go func() {
+					account, err := register(token, phone)
+					results <- attempt{account, token, err}
+				}()
+			}
+			var winner attempt
+			for range 2 {
+				result := <-results
+				if result.err != nil {
+					require.ErrorIs(t, result.err, model.ErrExternalIdentityAlreadyClaimed)
+					continue
+				}
+				require.Nil(t, winner.account, "only one account may claim the number")
+				winner = result
+			}
+			require.NotNil(t, winner.account)
+			require.NotEqual(t, old.Id, winner.account.Id)
+			require.Equal(t, 2500, winner.account.Quota)
+			_, err = register(winner.token, phone)
+			require.ErrorIs(t, err, model.ErrAuthFlowConsumed)
+
+			require.NoError(t, db.First(&claim, claim.Id).Error)
+			require.Equal(t, winner.account.Id, claim.UserId)
+			require.Equal(t, phone, service.OpenPhoneContact(claim))
+			var retired model.User
+			require.NoError(t, db.Unscoped().First(&retired, old.Id).Error)
+			require.True(t, retired.DeletedAt.Valid)
+			require.Equal(t, 75000, retired.Quota)
+			var keys []model.Token
+			require.NoError(t, db.Find(&keys).Error)
+			require.Len(t, keys, 1)
+			require.Equal(t, old.Id, keys[0].UserId)
+			var users int64
+			require.NoError(t, db.Unscoped().Model(&model.User{}).Count(&users).Error)
+			require.EqualValues(t, 2, users)
+		})
+	}
+}
+
 func TestPhoneSMSCaptchaGatesSending(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})

@@ -6672,6 +6672,7 @@
     "The # Changelog heading is missing": "The # Changelog heading is missing",
     "The access token lacks the required permission": "The access token lacks the required permission",
     "The access token lacks the required permission: {{scope}}": "The access token lacks the required permission: {{scope}}",
+    "The account for this phone number was deleted. Sign up again.": "The account for this phone number was deleted. Sign up again.",
     "The action details are invalid.": "The action details are invalid.",
     "The adjusted price is outside the supported range.": "The adjusted price is outside the supported range.",
     "The admin configured three groups and one special ratio rule:": "The admin configured three groups and one special ratio rule:",
