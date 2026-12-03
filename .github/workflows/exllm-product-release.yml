@@ -46,8 +46,8 @@ jobs:
         run: |
           set -euo pipefail
           runs=$(gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/exllm-product-build.yml/runs" \
-            -f branch=exllm-dev -f event=push -f status=success -F per_page=100 \
-            --jq '.workflow_runs[] | [.run_number, .id, .head_sha] | @tsv' | sort -k1,1nr)
+            -F per_page=100 \
+            --jq '.workflow_runs[] | select(.head_branch == "exllm-dev" and .event == "push" and .conclusion == "success") | [.run_number, .id, .head_sha] | @tsv' | sort -k1,1nr)
           while IFS=$'\t' read -r _ run_id sha; do
             [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || continue
             artifact="exllm-deploy-$sha"
