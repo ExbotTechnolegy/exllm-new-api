@@ -80,7 +80,7 @@ export function PhoneSMSForm(props: {
   const validPhone = /^(?:\+86)?1[3-9][0-9]{9}$/.test(phone.trim())
   const showResend = flowToken !== '' && !resending
   const showCaptcha = validPhone && !showResend
-  const captchaReady = Boolean(captcha && /^[0-9]{5}$/.test(imageCode))
+  const captchaReady = Boolean(captcha && /^(0|[1-9][0-9]?|100)$/.test(imageCode))
 
   useEffect(() => {
     if (!showCaptcha) return
@@ -289,7 +289,7 @@ export function PhoneSMSForm(props: {
                 className='h-12'
                 autoComplete='off'
                 inputMode='numeric'
-                maxLength={5}
+                maxLength={3}
                 value={imageCode}
                 disabled={busy || !captcha}
                 onChange={(event) => setImageCode(event.target.value)}

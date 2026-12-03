@@ -297,6 +297,27 @@ func TestPhoneRegistrationReusesOnlyDeletedOwnerAfterNewChallenge(t *testing.T) 
 	}
 }
 
+func TestPhoneSMSCaptchaArithmetic(t *testing.T) {
+	for _, sample := range []struct {
+		operation, left, right int
+		question, answer       string
+	}{
+		{0, 0, 0, "0+0=?", "0"},
+		{0, 10, 10, "10+10=?", "20"},
+		{1, 0, 10, "10-0=?", "10"},
+		{2, 9, 8, "9x8=?", "72"},
+		{2, 10, 10, "10x10=?", "100"},
+	} {
+		choice := (sample.operation*11+sample.left)*11 + sample.right
+		question, answer := phoneCaptchaEquation(choice)
+		require.Equal(t, sample.question, question)
+		require.Equal(t, sample.answer, answer)
+		require.True(t, phoneCaptchaCode.MatchString(answer))
+	}
+	require.False(t, phoneCaptchaCode.MatchString("101"))
+	require.False(t, phoneCaptchaCode.MatchString("-1"))
+}
+
 func TestPhoneSMSCaptchaGatesSending(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
@@ -346,27 +367,27 @@ func TestPhoneSMSCaptchaGatesSending(t *testing.T) {
 	}
 	seed := func() string {
 		id := uuid.NewString()
-		require.NoError(t, client.Set(t.Context(), "exai:phone-captcha:"+id, phoneCaptchaDigest(id, "02345"), phoneCaptchaTTL).Err())
+		require.NoError(t, client.Set(t.Context(), "exai:phone-captcha:"+id, phoneCaptchaDigest(id, "100"), phoneCaptchaTTL).Err())
 		return id
 	}
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
 			require.Equal(t, http.StatusOK, send(path, "", ""))
 			id := seed()
-			require.Equal(t, http.StatusOK, send(path, id, "54321"))
-			require.Equal(t, http.StatusOK, send(path, id, "02345"), "a failed attempt also consumes the image")
+			require.Equal(t, http.StatusOK, send(path, id, "99"))
+			require.Equal(t, http.StatusOK, send(path, id, "100"), "a failed attempt also consumes the image")
 			id = seed()
 			server.FastForward(phoneCaptchaTTL)
-			require.Equal(t, http.StatusOK, send(path, id, "02345"))
-			require.Equal(t, http.StatusAccepted, send(path, seed(), "02345"))
-			require.Equal(t, http.StatusAccepted, send(path, seed(), "02345"))
+			require.Equal(t, http.StatusOK, send(path, id, "100"))
+			require.Equal(t, http.StatusAccepted, send(path, seed(), "100"))
+			require.Equal(t, http.StatusAccepted, send(path, seed(), "100"))
 		})
 	}
 
 	id := seed()
 	statuses := make(chan int, len(paths))
 	for _, path := range paths {
-		go func() { statuses <- send(path, id, "02345") }()
+		go func() { statuses <- send(path, id, "100") }()
 	}
 	accepted := 0
 	for range paths {
@@ -375,7 +396,7 @@ func TestPhoneSMSCaptchaGatesSending(t *testing.T) {
 		}
 	}
 	require.Equal(t, 1, accepted)
-	require.Equal(t, http.StatusOK, send(paths[0], id, "02345"))
+	require.Equal(t, http.StatusOK, send(paths[0], id, "100"))
 }
 
 // Previous shape of the binding table, before encrypted contact data.

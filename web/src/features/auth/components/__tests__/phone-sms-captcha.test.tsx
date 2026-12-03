@@ -85,7 +85,9 @@ it.each([
     const answer = screen.getByRole('textbox', {
       name: 'Image verification code',
     })
-    fireEvent.change(answer, { target: { value: '12345' } })
+    fireEvent.change(answer, { target: { value: '101' } })
+    expect(send).toBeDisabled()
+    fireEvent.change(answer, { target: { value: '0' } })
     expect(send).toBeEnabled()
 
     fireEvent.click(refresh)
@@ -94,7 +96,7 @@ it.each([
     expect(send).toBeDisabled()
     expect(requests.post).not.toHaveBeenCalled()
 
-    fireEvent.change(answer, { target: { value: '01234' } })
+    fireEvent.change(answer, { target: { value: '72' } })
     fireEvent.click(send)
     await waitFor(() =>
       expect(
@@ -107,7 +109,7 @@ it.each([
       expect.objectContaining({
         headers: expect.objectContaining({
           'X-Phone-Captcha-Id': 'next',
-          'X-Phone-Captcha-Code': '01234',
+          'X-Phone-Captcha-Code': '72',
         }),
       })
     )
@@ -121,7 +123,7 @@ it.each([
     expect(requests.post).toHaveBeenCalledTimes(1)
     fireEvent.change(
       screen.getByRole('textbox', { name: 'Image verification code' }),
-      { target: { value: '45678' } }
+      { target: { value: '100' } }
     )
     fireEvent.click(resend)
     fireEvent.click(resend)

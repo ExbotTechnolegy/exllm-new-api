@@ -13,17 +13,21 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/service"
-	"github.com/dchest/captcha"
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
 	"github.com/google/uuid"
+	"github.com/mojocn/base64Captcha"
 )
 
-const phoneCaptchaTTL = 2 * time.Minute
+const (
+	phoneCaptchaTTL          = 2 * time.Minute
+	phoneCaptchaOperandCount = 11
+)
 
 var (
-	phoneCaptchaCode = regexp.MustCompile(`^[0-9]{5}$`)
-	takePhoneCaptcha = redis.NewScript(`
+	phoneCaptchaCode     = regexp.MustCompile(`^(0|[1-9][0-9]?|100)$`)
+	phoneCaptchaRenderer = base64Captcha.NewDriverMath(48, 132, 0, base64Captcha.OptionShowSlimeLine, nil, nil, []string{"chromohv.ttf"})
+	takePhoneCaptcha     = redis.NewScript(`
 		local digest = redis.call('GET', KEYS[1])
 		if digest then redis.call('DEL', KEYS[1]) end
 		return digest
@@ -34,33 +38,50 @@ func phoneCaptchaDigest(id, code string) string {
 	return common.GenerateHMACWithKey([]byte(os.Getenv("EXAI_PHONE_BINDING_KEY")), "exai-phone-captcha:"+id+":"+code)
 }
 
+// phoneCaptchaEquation decodes a uniformly drawn choice into an operation and
+// two operands. Subtraction always displays the larger operand first.
+func phoneCaptchaEquation(choice int) (question, answer string) {
+	left := choice / phoneCaptchaOperandCount % phoneCaptchaOperandCount
+	right := choice % phoneCaptchaOperandCount
+	switch choice / (phoneCaptchaOperandCount * phoneCaptchaOperandCount) {
+	case 0:
+		return fmt.Sprintf("%d+%d=?", left, right), fmt.Sprint(left + right)
+	case 1:
+		high, low := max(left, right), min(left, right)
+		return fmt.Sprintf("%d-%d=?", high, low), fmt.Sprint(high - low)
+	default:
+		return fmt.Sprintf("%dx%d=?", left, right), fmt.Sprint(left * right)
+	}
+}
+
 func GetPhoneSMSCaptcha(c *gin.Context) {
 	if !service.PhoneSMSEnabled() {
 		writePhoneSMSError(c, service.ErrPhoneSMSUnavailable)
 		return
 	}
-	number, err := rand.Int(rand.Reader, big.NewInt(100_000))
+	choice, err := rand.Int(rand.Reader, big.NewInt(3*phoneCaptchaOperandCount*phoneCaptchaOperandCount))
 	if err != nil {
 		writePhoneSMSError(c, service.ErrPhoneSMSUnavailable)
 		return
 	}
-	code := fmt.Sprintf("%05d", number.Int64())
+	question, answer := phoneCaptchaEquation(int(choice.Int64()))
 	id, err := uuid.NewRandom()
 	if err != nil {
 		writePhoneSMSError(c, service.ErrPhoneSMSUnavailable)
 		return
 	}
-	digits := make([]byte, len(code))
-	for i := range digits {
-		digits[i] = code[i] - '0'
+	image, err := phoneCaptchaRenderer.DrawCaptcha(question)
+	if err != nil {
+		writePhoneSMSError(c, service.ErrPhoneSMSUnavailable)
+		return
 	}
 	var picture bytes.Buffer
-	if _, err := captcha.NewImage(id.String(), digits, 132, 48).WriteTo(&picture); err != nil {
+	if _, err := image.WriteTo(&picture); err != nil {
 		writePhoneSMSError(c, service.ErrPhoneSMSUnavailable)
 		return
 	}
 	key := "exai:phone-captcha:" + id.String()
-	if err := common.RDB.Set(c.Request.Context(), key, phoneCaptchaDigest(id.String(), code), phoneCaptchaTTL).Err(); err != nil {
+	if err := common.RDB.Set(c.Request.Context(), key, phoneCaptchaDigest(id.String(), answer), phoneCaptchaTTL).Err(); err != nil {
 		writePhoneSMSError(c, service.ErrPhoneSMSUnavailable)
 		return
 	}
