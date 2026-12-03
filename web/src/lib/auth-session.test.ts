@@ -283,6 +283,30 @@ describe('authentication session coordination', () => {
     expect(useAuthStore.getState().auth.accessToken).toBe('rotated-token')
   })
 
+  test('a rename rotation updates the visible identity only for the active account', () => {
+    useAuthStore.getState().auth.setBundle({
+      ...bundle,
+      user: { ...bundle.user, quota: 25, display_name: 'Old name' },
+    })
+    const rotation = {
+      access_token: 'renamed-token',
+      token_type: 'Bearer',
+      access_expires_at: bundle.access_expires_at + 60,
+      session: bundle.session,
+      user: { id: bundle.user.id, username: 'new-name', display_name: 'New name' },
+    }
+    applyAuthRotation(rotation)
+    expect(useAuthStore.getState().auth.user).toMatchObject({
+      username: 'new-name',
+      display_name: 'New name',
+      quota: 25,
+    })
+    expect(() =>
+      applyAuthRotation({ ...rotation, user: { ...rotation.user, id: 7 } })
+    ).toThrow(/account mismatch/)
+    expect(useAuthStore.getState().auth.user?.username).toBe('new-name')
+  })
+
   test('sign-out clears user-scoped query, mutation, and authentication state', () => {
     const queryClient = new QueryClient()
     queryClient.setQueryData(['account', bundle.user.id], {

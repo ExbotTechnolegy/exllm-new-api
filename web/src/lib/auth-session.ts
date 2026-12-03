@@ -54,6 +54,7 @@ export interface AuthRefreshRuntime {
 }
 
 export interface AuthTokenRotation {
+  user?: Pick<AuthUser, 'id' | 'username' | 'display_name'>
   access_token: string
   token_type: string
   access_expires_at: number
@@ -143,7 +144,13 @@ function isAuthTokenRotation(value: unknown): value is AuthTokenRotation {
     hasValidTokenFields(value) &&
     value.token_type === 'Bearer' &&
     isLoginSession(value.session) &&
-    value.session.current
+    value.session.current &&
+    (value.user === undefined ||
+      (isRecord(value.user) &&
+        Number.isInteger(value.user.id) &&
+        typeof value.user.username === 'string' &&
+        (value.user.display_name === undefined ||
+          typeof value.user.display_name === 'string')))
   )
 }
 
@@ -172,13 +179,23 @@ export function applyAuthRotation(value: unknown): void {
     throw new AuthRotationError('Authentication rotation session mismatch')
   }
 
+  if (value.user && value.user.id !== auth.user.id) {
+    throw new AuthRotationError('Authentication rotation account mismatch')
+  }
+
   applyAuthBundle(
     {
       access_token: value.access_token,
       token_type: value.token_type,
       access_expires_at: value.access_expires_at,
       session: value.session,
-      user: auth.user,
+      user: value.user
+        ? {
+            ...auth.user,
+            username: value.user.username,
+            display_name: value.user.display_name ?? auth.user.display_name,
+          }
+        : auth.user,
     },
     false
   )

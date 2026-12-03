@@ -4,39 +4,25 @@ import (
 	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"image"
-	"image/color"
-	"image/draw"
-	"image/png"
-	"math"
 	"math/big"
-	noise "math/rand/v2"
 	"os"
 	"regexp"
-	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/dchest/captcha"
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
 	"github.com/google/uuid"
-	"golang.org/x/image/font"
-	"golang.org/x/image/font/gofont/gomediumitalic"
-	"golang.org/x/image/font/opentype"
-	"golang.org/x/image/math/fixed"
 )
 
 const phoneCaptchaTTL = 2 * time.Minute
 
 var (
 	phoneCaptchaCode = regexp.MustCompile(`^[0-9]{5}$`)
-	phoneCaptchaFont = sync.OnceValues(func() (*opentype.Font, error) {
-		return opentype.Parse(gomediumitalic.TTF)
-	})
 	takePhoneCaptcha = redis.NewScript(`
 		local digest = redis.call('GET', KEYS[1])
 		if digest then redis.call('DEL', KEYS[1]) end
@@ -59,13 +45,17 @@ func GetPhoneSMSCaptcha(c *gin.Context) {
 		return
 	}
 	code := fmt.Sprintf("%05d", number.Int64())
-	picture, err := renderPhoneCaptcha(code)
+	id, err := uuid.NewRandom()
 	if err != nil {
 		writePhoneSMSError(c, service.ErrPhoneSMSUnavailable)
 		return
 	}
-	id, err := uuid.NewRandom()
-	if err != nil {
+	digits := make([]byte, len(code))
+	for i := range digits {
+		digits[i] = code[i] - '0'
+	}
+	var picture bytes.Buffer
+	if _, err := captcha.NewImage(id.String(), digits, 132, 48).WriteTo(&picture); err != nil {
 		writePhoneSMSError(c, service.ErrPhoneSMSUnavailable)
 		return
 	}
@@ -74,7 +64,7 @@ func GetPhoneSMSCaptcha(c *gin.Context) {
 		writePhoneSMSError(c, service.ErrPhoneSMSUnavailable)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"id": id.String(), "image": picture})
+	common.ApiSuccess(c, gin.H{"id": id.String(), "image": picture.Bytes()})
 }
 
 // RequirePhoneSMSCaptcha gates send and resend before the SMS provider can be called.
@@ -104,42 +94,4 @@ func RequirePhoneSMSCaptcha(c *gin.Context) {
 		return
 	}
 	c.Next()
-}
-
-func renderPhoneCaptcha(code string) (string, error) {
-	parsed, err := phoneCaptchaFont()
-	if err != nil {
-		return "", err
-	}
-	face, err := opentype.NewFace(parsed, &opentype.FaceOptions{Size: 28, DPI: 72})
-	if err != nil {
-		return "", err
-	}
-	defer face.Close()
-
-	picture := image.NewRGBA(image.Rect(0, 0, 132, 48))
-	draw.Draw(picture, picture.Bounds(), image.NewUniform(color.RGBA{246, 245, 243, 255}), image.Point{}, draw.Src)
-	for range 180 {
-		picture.Set(noise.IntN(132), noise.IntN(48), color.RGBA{152, 163, 175, 255})
-	}
-	for i, digit := range code {
-		drawer := font.Drawer{
-			Dst: picture, Face: face,
-			Src: image.NewUniform(color.RGBA{25, 39, uint8(55 + noise.IntN(65)), 255}),
-			Dot: fixed.P(12+i*22+noise.IntN(5), 29+noise.IntN(11)),
-		}
-		drawer.DrawString(string(digit))
-	}
-	for range 2 {
-		offset, phase := 16+noise.IntN(16), noise.Float64()*2*math.Pi
-		for x := range 132 {
-			y := offset + int(6*math.Sin(float64(x)/12+phase))
-			picture.Set(x, y, color.RGBA{105, 124, 144, 255})
-		}
-	}
-	var buffer bytes.Buffer
-	if err := png.Encode(&buffer, picture); err != nil {
-		return "", err
-	}
-	return base64.StdEncoding.EncodeToString(buffer.Bytes()), nil
 }

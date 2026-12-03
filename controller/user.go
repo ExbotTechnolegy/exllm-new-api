@@ -962,6 +962,9 @@ func UpdateSelf(c *gin.Context) {
 			return
 		}
 		data := authRotationData(bundle)
+		if cleanUser.Username != current.Username {
+			data["user"] = gin.H{"id": cleanUser.Id, "username": cleanUser.Username, "display_name": cleanUser.DisplayName}
+		}
 		data["has_password"] = true
 		data["notification_warning"] = notificationFailed
 		c.JSON(http.StatusOK, gin.H{
@@ -1039,7 +1042,9 @@ func updateVerifiedUsername(c *gin.Context, username string) {
 	}
 	recordUserSecurityAudit(c, identity.UserID, "user.username_change", map[string]any{"success": true})
 	setAuthNoStore(c)
-	common.ApiSuccess(c, authRotationData(bundle))
+	data := authRotationData(bundle)
+	data["user"] = gin.H{"id": identity.UserID, "username": username}
+	common.ApiSuccess(c, data)
 }
 
 func DeleteUser(c *gin.Context) {

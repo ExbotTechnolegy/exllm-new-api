@@ -80,7 +80,7 @@ func TestPhoneRegistrationCreatesOneAccountPerPhone(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	t.Setenv("EXAI_PHONE_BINDING_KEY", "local-test-binding-key-32-bytes-long")
 	setupAuthFlowControllerTest(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.ExternalIdentityClaim{}, &model.Token{}, &model.Log{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.ExternalIdentityClaim{}, &model.Token{}, &model.Log{}, &model.TwoFA{}, &model.PasskeyCredential{}))
 	db, err := model.DB.DB()
 	require.NoError(t, err)
 	db.SetMaxOpenConns(1)
@@ -140,6 +140,18 @@ func TestPhoneRegistrationCreatesOneAccountPerPhone(t *testing.T) {
 	require.Equal(t, 2500, user.Quota)
 	require.Empty(t, user.Email)
 	require.Empty(t, user.Password)
+
+	response := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(response)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/user/register/phone", nil)
+	c.Set("login_method", model.LoginMethodPhoneSMS)
+	setupLogin(&user, nil, c)
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Contains(t, response.Body.String(), `"success":true`)
+	require.Contains(t, response.Body.String(), `"login_method":"phone_sms"`)
+	require.Contains(t, response.Body.String(), `"access_token":`)
+	require.NotEmpty(t, response.Header().Values("Set-Cookie"))
+
 	var token model.Token
 	require.NoError(t, model.DB.Where("user_id = ?", user.Id).First(&token).Error)
 	require.Equal(t, "auto", token.Group)
@@ -182,8 +194,10 @@ func TestPhoneSMSCaptchaGatesSending(t *testing.T) {
 	require.NoError(t, common.Unmarshal(challenge.Body.Bytes(), &result))
 	require.True(t, result.Success)
 	require.NotEmpty(t, result.Data.ID)
-	_, err := png.Decode(bytes.NewReader(result.Data.Image))
+	picture, err := png.Decode(bytes.NewReader(result.Data.Image))
 	require.NoError(t, err)
+	require.Equal(t, 132, picture.Bounds().Dx())
+	require.Equal(t, 48, picture.Bounds().Dy())
 
 	send := func(path, id, code string) int {
 		request := httptest.NewRequest(http.MethodPost, path, nil)
@@ -408,7 +422,9 @@ func TestPhoneAccountCanCompleteAndMaintainLoginCredentials(t *testing.T) {
 			require.Contains(t, change(`{"username":"taken-name","password":"password-example!42"}`, proof, identity), "Username is already in use")
 			proof, err = verify(identity, service.VerificationScopePasswordSet, service.VerificationMethodSession, "")
 			require.NoError(t, err)
-			require.Contains(t, change(`{"username":"my-exai-login","password":"password-example!42"}`, proof, identity), `"success":true`)
+			configured := change(`{"username":"my-exai-login","password":"password-example!42"}`, proof, identity)
+			require.Contains(t, configured, `"success":true`)
+			require.Contains(t, configured, `"username":"my-exai-login"`)
 			login := model.User{Username: "my-exai-login", Password: "password-example!42"}
 			require.NoError(t, login.ValidateAndFill())
 			require.Equal(t, user.Id, login.Id)
@@ -422,7 +438,9 @@ func TestPhoneAccountCanCompleteAndMaintainLoginCredentials(t *testing.T) {
 			require.Contains(t, change(`{"username":"renamed-exai-login"}`, nil, identity), `"success":false`)
 			proof, err = verify(identity, service.VerificationScopeUsernameChange, service.VerificationMethodPassword, "another-example!42")
 			require.NoError(t, err)
-			require.Contains(t, change(`{"username":"renamed-exai-login"}`, proof, identity), `"success":true`)
+			renamed := change(`{"username":"renamed-exai-login"}`, proof, identity)
+			require.Contains(t, renamed, `"success":true`)
+			require.Contains(t, renamed, `"username":"renamed-exai-login"`)
 			login = model.User{Username: "renamed-exai-login", Password: "another-example!42"}
 			require.NoError(t, login.ValidateAndFill())
 			require.Equal(t, user.Id, login.Id)
