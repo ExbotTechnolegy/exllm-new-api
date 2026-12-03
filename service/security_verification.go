@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -35,6 +36,7 @@ const (
 	VerificationScopeAccountUnbind       = "account.binding.unbind"
 	VerificationScopePasswordSet         = "account.password.set"
 	VerificationScopePasswordChange      = "account.password.change"
+	VerificationScopeUsernameChange      = "account.username.change"
 	VerificationScopeAccountDelete       = "account.delete"
 	// Administrative step-up scopes bind the managed user into the proof so a
 	// proof issued for one account cannot be replayed against another.
@@ -271,7 +273,7 @@ func BindVerificationOperation(operation VerificationOperation) (VerificationBin
 		normalized = context
 	case VerificationScopePasskeyRegister, VerificationScopePasskeyDelete, VerificationScopeTwoFASetup,
 		VerificationScopeTwoFADisable, VerificationScopeTwoFABackupCodes,
-		VerificationScopePasswordSet, VerificationScopePasswordChange, VerificationScopeAccountDelete:
+		VerificationScopePasswordSet, VerificationScopePasswordChange, VerificationScopeUsernameChange, VerificationScopeAccountDelete:
 		if len(fields) != 0 {
 			return VerificationBinding{}, ErrVerificationContextInvalid
 		}
@@ -337,7 +339,7 @@ func securityVerificationPolicy(scope string, state model.UserVerificationState)
 	case VerificationScopePasskeyRegister, VerificationScopeTwoFASetup,
 		VerificationScopeAccessTokenGenerate, VerificationScopeAccessTokenUpdate, VerificationScopeAccessTokenRevoke,
 		VerificationScopeAccountBind, VerificationScopeAccountUnbind,
-		VerificationScopePasswordSet, VerificationScopePasswordChange, VerificationScopeAccountDelete,
+		VerificationScopePasswordSet, VerificationScopePasswordChange, VerificationScopeUsernameChange, VerificationScopeAccountDelete,
 		VerificationScopeAdminUserCreate, VerificationScopeAdminUserUpdate, VerificationScopeAdminUserDelete,
 		VerificationScopeAdminUserManage, VerificationScopeAdminUserPasskeyReset,
 		VerificationScopeAdminUserTwoFADisable, VerificationScopeAdminUserBindingClear:
@@ -399,10 +401,39 @@ func GetVerificationRequirements(identity AuthIdentity, scope string) (*Verifica
 		return nil, err
 	}
 	requirements := &VerificationRequirements{Scope: scope, Methods: methods, OAuthProviders: []VerificationOAuthProvider{}, PasswordEncryptionEnabled: common.PasswordLoginEncryptionEnabled}
+	if (scope == VerificationScopePasswordSet || scope == VerificationScopePasswordChange) && state.Role == common.RoleCommonUser && !state.HasTwoFA && !state.HasPasskey && PhoneSMSEnabled() {
+		// Only a browser session created by successful phone authentication can
+		// count as fresh verification. Refreshing the session does not reset it.
+		if _, isPAT := model.ParseAccessTokenSessionID(identity.SessionID); !isPAT {
+			bound, err := HasPhoneBinding(identity.UserID)
+			if err != nil {
+				return nil, err
+			}
+			if bound {
+				session, _, err := ValidateLoginSession(identity)
+				if err != nil {
+					return nil, err
+				}
+				fresh := session.LoginMethod == model.LoginMethodPhoneSMS &&
+					time.Now().Before(time.Unix(session.CreatedAt, 0).Add(PhoneSMSValidity))
+				if fresh {
+					requirements.Methods = []VerificationMethodOption{{Method: VerificationMethodSession, Available: true}}
+					return requirements, nil
+				}
+				if scope == VerificationScopePasswordSet {
+					methods = append(methods, VerificationMethodOption{
+						Method: VerificationMethodSession,
+						Reason: "Sign out and sign in with a new SMS code, then try again.",
+					})
+					requirements.Methods = methods
+				}
+			}
+		}
+	}
 	for i := range methods {
 		if methods[i].Method == VerificationMethodPassword && !common.PasswordLoginEnabled {
 			switch scope {
-			case VerificationScopeAccountBind, VerificationScopeAccountUnbind, VerificationScopePasswordSet, VerificationScopePasswordChange, VerificationScopeAccountDelete,
+			case VerificationScopeAccountBind, VerificationScopeAccountUnbind, VerificationScopePasswordSet, VerificationScopePasswordChange, VerificationScopeUsernameChange, VerificationScopeAccountDelete,
 				VerificationScopeAdminUserCreate, VerificationScopeAdminUserUpdate, VerificationScopeAdminUserDelete,
 				VerificationScopeAdminUserManage, VerificationScopeAdminUserPasskeyReset,
 				VerificationScopeAdminUserTwoFADisable, VerificationScopeAdminUserBindingClear:
@@ -589,6 +620,9 @@ func VerifySecurityInput(identity AuthIdentity, input VerificationInput) (*Secur
 		return nil, err
 	}
 	switch input.Method {
+	case VerificationMethodSession:
+		// RequireVerificationMethod already checks recent phone authentication
+		// for this operation. Proof consumption checks it again.
 	case VerificationMethodPassword:
 		password := input.Password
 		if common.PasswordLoginEncryptionEnabled {

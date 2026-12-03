@@ -57,6 +57,20 @@ func ChangeUserPassword(identity AuthSessionIdentity, update *User, firstPasswor
 	})
 }
 
+// ChangeUsername updates only the login name under the same account/session
+// lock used by password changes. The unique users index settles name races.
+func ChangeUsername(identity AuthSessionIdentity, username string) error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		if err := ValidateAuthSessionWithTx(tx, identity); err != nil {
+			return err
+		}
+		if _, err := IncrementUserAuthVersionWithTx(tx, identity.UserID); err != nil {
+			return err
+		}
+		return tx.Model(&User{}).Where("id = ?", identity.UserID).Update("username", username).Error
+	})
+}
+
 // AccountLoginMethods is a snapshot of administrator-enabled login mechanisms.
 // Enrollment is checked inside the transaction, not trusted from this snapshot.
 type AccountLoginMethods struct {

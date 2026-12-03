@@ -39,24 +39,32 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
+import { Input } from '@/components/ui/input'
 import { SecureVerificationDialog } from '@/features/auth/secure-verification'
 import { changeAccountPassword } from '@/features/profile/api'
 import { accountPasswordSchema } from '@/lib/password-policy'
 
 import { useAccountSecurity } from '../../hooks/use-account-security'
 
-const passwordChangeSchema = z
-  .object({
-    originalPassword: z.string(),
-    newPassword: accountPasswordSchema,
-    confirmPassword: z.string(),
-  })
-  .refine((data) => data.newPassword === data.confirmPassword, {
+const credentialFields = z.object({
+  username: z.string(),
+  originalPassword: z.string(),
+  newPassword: accountPasswordSchema,
+  confirmPassword: z.string(),
+})
+const usernameChangeSchema = credentialFields.extend({
+  newPassword: z.string(),
+})
+const passwordChangeSchema = credentialFields.refine(
+  (data) => data.newPassword === data.confirmPassword,
+  {
     message: 'Passwords do not match',
     path: ['confirmPassword'],
-  })
+  }
+)
 type PasswordChangeValues = z.infer<typeof passwordChangeSchema>
 const emptyPasswordForm: PasswordChangeValues = {
+  username: '',
   originalPassword: '',
   newPassword: '',
   confirmPassword: '',
@@ -67,6 +75,8 @@ interface ChangePasswordDialogProps {
   onOpenChange: (open: boolean) => void
   username: string
   hasPassword?: boolean
+  setupUsername?: boolean
+  usernameOnly?: boolean
   onSuccess?: () => void
 }
 
@@ -74,8 +84,12 @@ export function ChangePasswordDialog(props: ChangePasswordDialogProps) {
   const { t } = useTranslation()
   const security = useAccountSecurity()
   const hasPassword = props.hasPassword !== false
+  const usernameOnly = props.usernameOnly === true
+  const setupUsername = !hasPassword && props.setupUsername === true
   const form = useForm<PasswordChangeValues>({
-    resolver: zodResolver(passwordChangeSchema),
+    resolver: zodResolver(
+      usernameOnly ? usernameChangeSchema : passwordChangeSchema
+    ),
     defaultValues: emptyPasswordForm,
   })
   const newPasswordValue = useWatch({
@@ -107,7 +121,16 @@ export function ChangePasswordDialog(props: ChangePasswordDialogProps) {
     props.onOpenChange(open)
   }
   const submit = async (values: PasswordChangeValues) => {
-    if (hasPassword && !values.originalPassword) {
+    const username = values.username.trim()
+    if ((setupUsername || usernameOnly) && !username) {
+      form.setError(
+        'username',
+        { message: 'Username is required' },
+        { shouldFocus: true }
+      )
+      return
+    }
+    if (!usernameOnly && hasPassword && !values.originalPassword) {
       form.setError(
         'originalPassword',
         { message: 'Please enter your current password' },
@@ -115,7 +138,11 @@ export function ChangePasswordDialog(props: ChangePasswordDialogProps) {
       )
       return
     }
-    if (hasPassword && values.originalPassword === values.newPassword) {
+    if (
+      !usernameOnly &&
+      hasPassword &&
+      values.originalPassword === values.newPassword
+    ) {
       form.setError(
         'newPassword',
         { message: 'New password must be different from current password' },
@@ -123,40 +150,49 @@ export function ChangePasswordDialog(props: ChangePasswordDialogProps) {
       )
       return
     }
+    if (usernameOnly && username === props.username) {
+      handleOpenChange(false)
+      return
+    }
+    const scope = hasPassword
+      ? 'account.password.change'
+      : 'account.password.set'
     const result = await security.run(async (signal) => {
       const proof = await security.verify(
         {
-          scope: hasPassword
-            ? 'account.password.change'
-            : 'account.password.set',
+          scope: usernameOnly ? 'account.username.change' : scope,
         },
         signal,
-        hasPassword ? values.originalPassword : undefined
+        !usernameOnly && hasPassword ? values.originalPassword : undefined
       )
       return changeAccountPassword(
-        {
-          password: values.newPassword,
-          ...(hasPassword
-            ? { original_password: values.originalPassword }
-            : {}),
-        },
+        usernameOnly
+          ? { username }
+          : {
+              password: values.newPassword,
+              ...(setupUsername ? { username } : {}),
+              ...(hasPassword
+                ? { original_password: values.originalPassword }
+                : {}),
+            },
         proof,
         signal
       )
     })
     if (!result) return
     form.reset(emptyPasswordForm)
+    const passwordMessage = hasPassword
+      ? 'Password changed successfully'
+      : 'Password set successfully'
     toast.success(
-      t(
-        hasPassword
-          ? 'Password changed successfully'
-          : 'Password set successfully'
-      )
+      t(usernameOnly ? 'Username changed successfully' : passwordMessage)
     )
     props.onOpenChange(false)
     props.onSuccess?.()
   }
-  const title = t(hasPassword ? 'Change Password' : 'Set Password')
+  let title = t(hasPassword ? 'Change Password' : 'Set Password')
+  if (usernameOnly) title = t('Change username')
+  else if (setupUsername) title = t('Set username and password')
 
   return (
     <>
@@ -166,8 +202,19 @@ export function ChangePasswordDialog(props: ChangePasswordDialogProps) {
         title={title}
         description={
           <>
-            {t('Update your password for account:')}{' '}
-            <strong>{props.username}</strong>
+            {setupUsername
+              ? t('Use a username and password as another way to sign in.')
+              : t(
+                  usernameOnly
+                    ? 'Change the username used to sign in.'
+                    : 'Update your password for account:'
+                )}
+            {!setupUsername && (
+              <>
+                {' '}
+                <strong>{props.username}</strong>
+              </>
+            )}
           </>
         }
         contentClassName='sm:max-w-md'
@@ -179,7 +226,7 @@ export function ChangePasswordDialog(props: ChangePasswordDialogProps) {
               variant='outline'
               onClick={() => handleOpenChange(false)}
             >
-              {t('Cancel')}
+              {t(setupUsername ? 'Set up later' : 'Cancel')}
             </Button>
             <Button
               type='submit'
@@ -198,7 +245,28 @@ export function ChangePasswordDialog(props: ChangePasswordDialogProps) {
             onSubmit={form.handleSubmit(submit)}
             className='space-y-4'
           >
-            {hasPassword && (
+            {(setupUsername || usernameOnly) && (
+              <FormField
+                control={form.control}
+                name='username'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Username')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        {...field}
+                        autoComplete='username'
+                        aria-required
+                        maxLength={20}
+                        disabled={security.pending}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+            {!usernameOnly && hasPassword && (
               <FormField
                 control={form.control}
                 name='originalPassword'
@@ -217,50 +285,54 @@ export function ChangePasswordDialog(props: ChangePasswordDialogProps) {
                 )}
               />
             )}
-            <FormField
-              control={form.control}
-              name='newPassword'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t('New Password')}</FormLabel>
-                  <FormControl describedBy='change-password-strength'>
-                    <PasswordInput
-                      {...field}
-                      autoComplete='new-password'
-                      disabled={security.pending}
-                    />
-                  </FormControl>
-                  <PasswordStrength
-                    id='change-password-strength'
-                    value={newPasswordValue}
-                  />
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name='confirmPassword'
-              render={({ field, fieldState }) => (
-                <FormItem>
-                  <FormLabel>{t('Confirm New Password')}</FormLabel>
-                  <FormControl describedBy='change-password-confirmation-status'>
-                    <PasswordInput
-                      {...field}
-                      autoComplete='new-password'
-                      disabled={security.pending}
-                    />
-                  </FormControl>
-                  <PasswordConfirmationStatus
-                    id='change-password-confirmation-status'
-                    password={newPasswordValue}
-                    confirmation={confirmPasswordValue}
-                    hasFieldError={!!fieldState.error}
-                  />
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            {!usernameOnly && (
+              <>
+                <FormField
+                  control={form.control}
+                  name='newPassword'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('New Password')}</FormLabel>
+                      <FormControl describedBy='change-password-strength'>
+                        <PasswordInput
+                          {...field}
+                          autoComplete='new-password'
+                          disabled={security.pending}
+                        />
+                      </FormControl>
+                      <PasswordStrength
+                        id='change-password-strength'
+                        value={newPasswordValue}
+                      />
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name='confirmPassword'
+                  render={({ field, fieldState }) => (
+                    <FormItem>
+                      <FormLabel>{t('Confirm New Password')}</FormLabel>
+                      <FormControl describedBy='change-password-confirmation-status'>
+                        <PasswordInput
+                          {...field}
+                          autoComplete='new-password'
+                          disabled={security.pending}
+                        />
+                      </FormControl>
+                      <PasswordConfirmationStatus
+                        id='change-password-confirmation-status'
+                        password={newPasswordValue}
+                        confirmation={confirmPasswordValue}
+                        hasFieldError={!!fieldState.error}
+                      />
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </>
+            )}
           </form>
         </Form>
       </Dialog>

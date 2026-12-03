@@ -38,6 +38,7 @@ export type SecurityProofScope =
   | 'account.binding.unbind'
   | 'account.password.set'
   | 'account.password.change'
+  | 'account.username.change'
   | 'account.delete'
   | 'admin.user.create'
   | 'admin.user.update'

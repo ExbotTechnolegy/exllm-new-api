@@ -59,6 +59,7 @@ export async function checkVerificationMethods(
         ...authRequestOptions,
         params: { scope },
         signal,
+        timeout: 10000,
         disableDuplicate: true,
       })
     ),

@@ -39,10 +39,14 @@ import { LoginSessionsCard } from './components/login-sessions-card'
 import { PasskeyCard } from './components/passkey-card'
 import { PrivacyCard } from './components/privacy-card'
 import { TwoFACard } from './components/two-fa-card'
+import { usePhoneBinding } from './hooks/use-phone-binding'
 
-export function Security() {
+export function Security(props: { setupLogin?: boolean } = {}) {
   const { t } = useTranslation()
   const { profile, loading, refreshProfile, fetchProfile } = useProfile()
+  const phoneBinding = usePhoneBinding(profile?.role)
+  const setupPhoneCredentials =
+    profile?.has_password === false && phoneBinding.data?.bound === true
 
   let content: ReactNode
   if (loading) {
@@ -86,8 +90,17 @@ export function Security() {
               action='password'
               username={profile.username}
               hasPassword={profile.has_password}
+              setupUsername={setupPhoneCredentials}
+              promptSetup={props.setupLogin === true}
               onUpdate={refreshProfile}
             />
+            {profile.has_password === true && (
+              <AccountActionCard
+                action='username'
+                username={profile.username}
+                onUpdate={refreshProfile}
+              />
+            )}
             <TitledCard
               title={t('Account Bindings')}
               icon={<Link2 className='size-4' />}

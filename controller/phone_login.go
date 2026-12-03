@@ -76,7 +76,7 @@ func PhoneLogin(c *gin.Context) {
 	if err := service.StoreVerifiedPhoneContact(model.DB.WithContext(c.Request.Context()), user.Id, proof.Subject, request.Phone); err != nil {
 		common.SysLog("Could not update the verified phone contact")
 	}
-	c.Set("login_method", "phone_sms")
+	c.Set("login_method", model.LoginMethodPhoneSMS)
 	setupLogin(user, nil, c)
 }
 
@@ -85,13 +85,12 @@ func PhoneBindingStatus(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var count int64
-	if err := model.DB.Model(&model.ExternalIdentityClaim{}).
-		Where("provider = ? AND user_id = ?", service.PhoneBindingProvider, identity.UserID).Count(&count).Error; err != nil {
+	bound, err := service.HasPhoneBinding(identity.UserID)
+	if err != nil {
 		writePhoneSMSError(c, service.ErrPhoneSMSUnavailable)
 		return
 	}
-	common.ApiSuccess(c, gin.H{"bound": count != 0})
+	common.ApiSuccess(c, gin.H{"bound": bound})
 }
 
 func PhoneBindingSend(c *gin.Context) {

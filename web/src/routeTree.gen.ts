@@ -29,6 +29,7 @@ import { Route as errors503RouteImport } from './routes/(errors)/503'
 import { Route as AuthenticatedChat2linkRouteImport } from './routes/_authenticated/chat2link'
 import { Route as AuthenticatedInvoicesRouteImport } from './routes/_authenticated/invoices'
 import { Route as AuthenticatedPurchaseRouteImport } from './routes/_authenticated/purchase'
+import { Route as AuthenticatedRechargeRecordsRouteImport } from './routes/_authenticated/recharge-records'
 import { Route as AuthenticatedSystemSettingsRouteRouteImport } from './routes/_authenticated/system-settings/route'
 import { Route as AboutIndexRouteImport } from './routes/about/index'
 import { Route as OauthProviderRouteImport } from './routes/oauth/$provider'
@@ -175,6 +176,12 @@ const AuthenticatedPurchaseRoute = AuthenticatedPurchaseRouteImport.update({
   path: '/purchase',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedRechargeRecordsRoute =
+  AuthenticatedRechargeRecordsRouteImport.update({
+    id: '/recharge-records',
+    path: '/recharge-records',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedSystemSettingsRouteRoute =
   AuthenticatedSystemSettingsRouteRouteImport.update({
     id: '/system-settings',
@@ -468,6 +475,7 @@ export interface FileRoutesByFullPath {
   '/chat2link': typeof AuthenticatedChat2linkRoute
   '/invoices': typeof AuthenticatedInvoicesRoute
   '/purchase': typeof AuthenticatedPurchaseRoute
+  '/recharge-records': typeof AuthenticatedRechargeRecordsRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/about/': typeof AboutIndexRoute
   '/pricing/': typeof PricingIndexRoute
@@ -534,6 +542,7 @@ export interface FileRoutesByTo {
   '/chat2link': typeof AuthenticatedChat2linkRoute
   '/invoices': typeof AuthenticatedInvoicesRoute
   '/purchase': typeof AuthenticatedPurchaseRoute
+  '/recharge-records': typeof AuthenticatedRechargeRecordsRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/about': typeof AboutIndexRoute
   '/pricing': typeof PricingIndexRoute
@@ -604,6 +613,7 @@ export interface FileRoutesById {
   '/_authenticated/chat2link': typeof AuthenticatedChat2linkRoute
   '/_authenticated/invoices': typeof AuthenticatedInvoicesRoute
   '/_authenticated/purchase': typeof AuthenticatedPurchaseRoute
+  '/_authenticated/recharge-records': typeof AuthenticatedRechargeRecordsRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/about/': typeof AboutIndexRoute
   '/pricing/': typeof PricingIndexRoute
@@ -673,6 +683,7 @@ export interface FileRouteTypes {
     | '/chat2link'
     | '/invoices'
     | '/purchase'
+    | '/recharge-records'
     | '/oauth/$provider'
     | '/about/'
     | '/pricing/'
@@ -739,6 +750,7 @@ export interface FileRouteTypes {
     | '/chat2link'
     | '/invoices'
     | '/purchase'
+    | '/recharge-records'
     | '/oauth/$provider'
     | '/about'
     | '/pricing'
@@ -808,6 +820,7 @@ export interface FileRouteTypes {
     | '/_authenticated/chat2link'
     | '/_authenticated/invoices'
     | '/_authenticated/purchase'
+    | '/_authenticated/recharge-records'
     | '/oauth/$provider'
     | '/about/'
     | '/pricing/'
@@ -1015,6 +1028,13 @@ declare module '@tanstack/react-router' {
       path: '/purchase'
       fullPath: '/purchase'
       preLoaderRoute: typeof AuthenticatedPurchaseRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/recharge-records': {
+      id: '/_authenticated/recharge-records'
+      path: '/recharge-records'
+      fullPath: '/recharge-records'
+      preLoaderRoute: typeof AuthenticatedRechargeRecordsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/system-settings': {
@@ -1443,6 +1463,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedChat2linkRoute: typeof AuthenticatedChat2linkRoute
   AuthenticatedInvoicesRoute: typeof AuthenticatedInvoicesRoute
   AuthenticatedPurchaseRoute: typeof AuthenticatedPurchaseRoute
+  AuthenticatedRechargeRecordsRoute: typeof AuthenticatedRechargeRecordsRoute
   AuthenticatedChatChatIdRoute: typeof AuthenticatedChatChatIdRoute
   AuthenticatedDashboardSectionRoute: typeof AuthenticatedDashboardSectionRoute
   AuthenticatedErrorsErrorRoute: typeof AuthenticatedErrorsErrorRoute
@@ -1473,6 +1494,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedChat2linkRoute: AuthenticatedChat2linkRoute,
   AuthenticatedInvoicesRoute: AuthenticatedInvoicesRoute,
   AuthenticatedPurchaseRoute: AuthenticatedPurchaseRoute,
+  AuthenticatedRechargeRecordsRoute: AuthenticatedRechargeRecordsRoute,
   AuthenticatedChatChatIdRoute: AuthenticatedChatChatIdRoute,
   AuthenticatedDashboardSectionRoute: AuthenticatedDashboardSectionRoute,
   AuthenticatedErrorsErrorRoute: AuthenticatedErrorsErrorRoute,

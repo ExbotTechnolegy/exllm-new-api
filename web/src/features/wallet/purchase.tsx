@@ -284,11 +284,10 @@ export function Purchase() {
                 </div>
               </div>
               <Link
-                to='/wallet'
-                search={{ show_history: true }}
+                to='/recharge-records'
                 className='text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm font-medium'
               >
-                {t('Order History')}{' '}
+                {t('Recharge records')}{' '}
                 <ArrowUpRight className='size-4' aria-hidden='true' />
               </Link>
             </div>

@@ -219,7 +219,7 @@ describe('security page migration', () => {
         if (url === '/api/user/self') {
           return { data: { success: true, data: { ...profile, role } } }
         }
-        if (url === '/api/user/self/phone') {
+        if (url === '/api/user/phone') {
           return { data: { success: true, data: { bound: false } } }
         }
         return get(url, ...args)
@@ -250,12 +250,43 @@ describe('security page migration', () => {
           within(bindings).queryByRole('button', { name: 'Bind phone number' })
         ).not.toBeInTheDocument()
         expect(api.get).not.toHaveBeenCalledWith(
-          '/api/user/self/phone',
+          '/api/user/phone',
           expect.anything()
         )
       }
     }
   )
+
+  it('shows a retry after an empty phone binding status response', async () => {
+    const get = vi.mocked(api.get).getMockImplementation()
+    if (!get) throw new Error('Missing account security API fixture')
+    let attempts = 0
+    vi.mocked(api.get).mockImplementation(async (url, ...args) => {
+      if (url === '/api/user/self') {
+        return { data: { success: true, data: { ...profile, role: 1 } } }
+      }
+      if (url === '/api/user/phone') {
+        attempts += 1
+        return {
+          data: {
+            success: true,
+            data: attempts === 1 ? null : { bound: false },
+          },
+        }
+      }
+      return get(url, ...args)
+    })
+    await renderPage('/security', true)
+    const bindings = await screen.findByRole('list', {
+      name: 'Account Bindings',
+    })
+    expect(await within(bindings).findByText('Unavailable')).toBeVisible()
+    const retry = within(bindings).getByRole('button', { name: 'Retry' })
+    await userEvent.click(retry)
+    expect(
+      await within(bindings).findByRole('button', { name: 'Bind phone number' })
+    ).toBeEnabled()
+  })
 
   it('built-in and custom bindings share one compact responsive grid', async () => {
     await renderPage()

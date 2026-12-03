@@ -66,3 +66,10 @@ func OpenPhoneContact(claim model.ExternalIdentityClaim) string {
 	}
 	return string(phone)
 }
+
+func HasPhoneBinding(userID int) (bool, error) {
+	var count int64
+	err := model.DB.Model(&model.ExternalIdentityClaim{}).
+		Where("provider = ? AND user_id = ?", PhoneBindingProvider, userID).Count(&count).Error
+	return count != 0, err
+}

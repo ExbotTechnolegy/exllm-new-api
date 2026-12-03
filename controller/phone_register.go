@@ -63,7 +63,8 @@ func PhoneRegister(c *gin.Context) {
 	if !allowPhoneRegistration(c, request.AgreedToLegalTerms) {
 		return
 	}
-	if err := createPhoneRegistration(c, request.FlowToken, match, proof.Subject, request.Phone, request.AffCode); err != nil {
+	user, err := createPhoneRegistration(c, request.FlowToken, match, proof.Subject, request.Phone, request.AffCode)
+	if err != nil {
 		if errors.Is(err, model.ErrExternalIdentityAlreadyClaimed) {
 			common.ApiErrorT(c, "This phone number is already linked. Sign in to your existing account.")
 			return
@@ -75,10 +76,11 @@ func PhoneRegister(c *gin.Context) {
 		common.ApiErrorT(c, "Failed to create account")
 		return
 	}
-	common.ApiSuccess(c, nil)
+	c.Set("login_method", model.LoginMethodPhoneSMS)
+	setupLogin(user, nil, c)
 }
 
-func createPhoneRegistration(c *gin.Context, token string, match model.AuthFlowMatch, subject, phone, affCode string) error {
+func createPhoneRegistration(c *gin.Context, token string, match model.AuthFlowMatch, subject, phone, affCode string) (*model.User, error) {
 	inviterID, _ := model.GetUserIdByAffCode(affCode)
 	username := "user_" + common.GetRandomString(15)
 	user := model.User{
@@ -104,8 +106,8 @@ func createPhoneRegistration(c *gin.Context, token string, match model.AuthFlowM
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	user.FinishInsert(inviterID)
-	return nil
+	return &user, nil
 }

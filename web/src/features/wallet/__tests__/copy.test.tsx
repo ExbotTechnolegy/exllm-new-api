@@ -18,14 +18,15 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { act, render, screen } from '@testing-library/react'
 import { createInstance } from 'i18next'
-import { I18nextProvider, initReactI18next } from 'react-i18next'
 import type { ReactNode } from 'react'
+import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-import { BillingHistoryDialog } from '@/features/wallet/components/dialogs/billing-history-dialog'
+import { RechargeRecords } from '@/features/wallet/recharge-records'
 import en from '@/i18n/locales/en.json'
 import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
+import { Route as WalletRoute } from '@/routes/_authenticated/wallet/index'
 
 import { RechargeFormCard } from '../components/recharge-form-card'
 
@@ -48,6 +49,25 @@ beforeEach(async () => {
   })
 })
 
+it('redirects the old payment history link to recharge records', () => {
+  const beforeLoad = WalletRoute.options.beforeLoad
+  if (!beforeLoad) throw new Error('Missing wallet redirect')
+  type WalletBeforeLoadInput = Parameters<typeof beforeLoad>[0]
+  expect(() =>
+    beforeLoad({
+      location: { hash: '' },
+      search: { show_history: true },
+    } as WalletBeforeLoadInput)
+  ).toThrow(
+    expect.objectContaining({
+      options: expect.objectContaining({
+        to: '/recharge-records',
+        replace: true,
+      }),
+    })
+  )
+})
+
 it('translates billing history statuses and updates them when the language changes', async () => {
   vi.spyOn(api, 'get').mockResolvedValue({
     data: {
@@ -68,9 +88,10 @@ it('translates billing history statuses and updates them when the language chang
   })
   render(
     <I18nextProvider i18n={i18n}>
-      <BillingHistoryDialog open onOpenChange={vi.fn()} />
+      <RechargeRecords />
     </I18nextProvider>
   )
+  expect(screen.getByRole('heading', { name: '充值记录' })).toBeVisible()
   await screen.findByText('order-0')
   for (const label of ['成功', '待确认', '已过期']) {
     expect(screen.getByText(label)).toBeVisible()

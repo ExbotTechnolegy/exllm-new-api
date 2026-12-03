@@ -17,9 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { createFileRoute } from '@tanstack/react-router'
+import { z } from 'zod'
 
 import { Security } from '@/features/security'
 
 export const Route = createFileRoute('/_authenticated/security/')({
-  component: Security,
+  validateSearch: z.object({ setup_login: z.boolean().optional() }),
+  component: SecurityRoute,
 })
+
+function SecurityRoute() {
+  const { setup_login: setupLogin } = Route.useSearch()
+  return <Security setupLogin={setupLogin} />
+}

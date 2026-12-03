@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Shield, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -28,25 +28,43 @@ import { ChangePasswordDialog } from './dialogs/change-password-dialog'
 import { DeleteAccountDialog } from './dialogs/delete-account-dialog'
 
 type AccountActionCardProps = {
-  action: 'password' | 'delete'
+  action: 'password' | 'username' | 'delete'
   username: string
   hasPassword?: boolean
+  setupUsername?: boolean
+  promptSetup?: boolean
   onUpdate?: () => void
 }
 
 export function AccountActionCard(props: AccountActionCardProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (
+      props.action === 'password' &&
+      props.setupUsername &&
+      props.promptSetup
+    ) {
+      setOpen(true)
+    }
+  }, [props.action, props.promptSetup, props.setupUsername])
   const actions = {
     password: {
-      title: t(
-        props.hasPassword === false ? 'Set Password' : 'Change Password'
-      ),
-      description: t(
-        props.hasPassword === false
-          ? 'Add a password after verifying your identity'
-          : 'Update your password to keep your account secure'
-      ),
+      title: props.setupUsername
+        ? t('Set username and password')
+        : t(props.hasPassword === false ? 'Set Password' : 'Change Password'),
+      description: props.setupUsername
+        ? t('Use a username and password as another way to sign in.')
+        : t(
+            props.hasPassword === false
+              ? 'Add a password after verifying your identity'
+              : 'Update your password to keep your account secure'
+          ),
+      icon: Shield,
+    },
+    username: {
+      title: t('Change username'),
+      description: t('Change the username used to sign in.'),
       icon: Shield,
     },
     delete: {
@@ -82,12 +100,14 @@ export function AccountActionCard(props: AccountActionCardProps) {
           </Button>
         </div>
       </Card>
-      {props.action === 'password' && (
+      {props.action !== 'delete' && (
         <ChangePasswordDialog
           open={open}
           onOpenChange={setOpen}
           username={props.username}
           hasPassword={props.hasPassword}
+          setupUsername={props.setupUsername}
+          usernameOnly={props.action === 'username'}
           onSuccess={props.onUpdate}
         />
       )}

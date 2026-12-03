@@ -24,6 +24,7 @@ import {
   FileText,
   FlaskConical,
   Key,
+  History,
   LayoutDashboard,
   ListTodo,
   MessageSquare,
@@ -118,6 +119,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Recharge'),
             url: '/purchase',
             icon: WalletCards,
+          },
+          {
+            title: t('Recharge records'),
+            url: '/recharge-records',
+            icon: History,
           },
           {
             title: t('Wallet'),

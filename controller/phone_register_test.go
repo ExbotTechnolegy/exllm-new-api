@@ -109,7 +109,8 @@ func TestPhoneRegistrationCreatesOneAccountPerPhone(t *testing.T) {
 	register := func(token, subject, phone string) error {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodPost, "/verify", nil)
-		return createPhoneRegistration(c, token, match, subject, phone, inviter.AffCode)
+		_, err := createPhoneRegistration(c, token, match, subject, phone, inviter.AffCode)
+		return err
 	}
 
 	require.ErrorIs(t, register(newFlow(), oldSubject, oldPhone), model.ErrExternalIdentityAlreadyClaimed)
@@ -320,6 +321,109 @@ func TestAdminUserPhoneVisibilityAndMigration(t *testing.T) {
 			require.NotContains(t, detail, claim.PhoneCiphertext)
 			restricted := read(GetUser, "/api/user/1", user.Id, common.RoleCommonUser)
 			require.NotContains(t, restricted, phone)
+		})
+	}
+}
+
+func TestPhoneAccountCanCompleteAndMaintainLoginCredentials(t *testing.T) {
+	for _, kind := range []string{"new registration", "existing phone account"} {
+		t.Run(kind, func(t *testing.T) {
+			user, _ := setupSecurityEnrollmentTest(t)
+			require.NoError(t, model.DB.AutoMigrate(&model.ExternalIdentityClaim{}))
+			t.Setenv("EXAI_PHONE_LOGIN_ENABLED", "true")
+			t.Setenv("EXAI_PHONE_BINDING_KEY", "local-test-binding-key-32-bytes-long")
+			t.Setenv("ALIBABA_CLOUD_ACCESS_KEY_ID", "test")
+			t.Setenv("ALIBABA_CLOUD_ACCESS_KEY_SECRET", "test")
+			phone, subject, err := service.PhoneSubject("13800000001")
+			require.NoError(t, err)
+			if kind == "new registration" {
+				oldDefaultToken := constant.GenerateDefaultToken
+				constant.GenerateDefaultToken = false
+				t.Cleanup(func() { constant.GenerateDefaultToken = oldDefaultToken })
+				match := model.AuthFlowMatch{Purpose: model.AuthFlowPurposePhoneSMS, Intent: model.AuthFlowIntentRegister}
+				token, _, err := model.CreateAuthFlow(model.AuthFlowCreate{
+					Purpose: match.Purpose, Intent: match.Intent, ExpiresAt: time.Now().Add(time.Minute),
+				})
+				require.NoError(t, err)
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodPost, "/api/user/register/phone", nil)
+				user, err = createPhoneRegistration(c, token, match, subject, phone, "")
+				require.NoError(t, err)
+				require.True(t, strings.HasPrefix(user.Username, "user_"))
+			} else {
+				require.NoError(t, model.DB.Model(user).Updates(map[string]any{"username": "user_legacy", "password": ""}).Error)
+				require.NoError(t, model.ClaimExternalIdentityWithTx(model.DB, service.PhoneBindingProvider, subject, user.Id))
+			}
+			require.NoError(t, model.DB.Model(user).Update("quota", 42).Error)
+			require.NoError(t, model.PublishUserAuthCache(user.Id))
+			newIdentity := func(accountID int, method string, expired bool) service.AuthIdentity {
+				redisEnabled := common.RedisEnabled
+				common.RedisEnabled = false
+				defer func() { common.RedisEnabled = redisEnabled }()
+				bundle, err := service.CreateLoginSession(accountID, method, "", "")
+				require.NoError(t, err)
+				identity, err := service.ParseAccessToken(bundle.AccessToken)
+				require.NoError(t, err)
+				if expired {
+					require.NoError(t, model.DB.Model(&model.UserSession{}).Where("sid = ?", identity.SessionID).
+						Update("created_at", time.Now().Add(-service.PhoneSMSValidity-time.Second).Unix()).Error)
+				}
+				return identity
+			}
+			cache := miniredis.RunT(t)
+			client := redis.NewClient(&redis.Options{Addr: cache.Addr()})
+			previousRedis := common.RDB
+			common.RedisEnabled, common.RDB = true, client
+			t.Cleanup(func() { common.RedisEnabled, common.RDB = false, previousRedis; _ = client.Close() })
+			previousPasswordLogin := common.PasswordLoginEnabled
+			common.PasswordLoginEnabled = true
+			t.Cleanup(func() { common.PasswordLoginEnabled = previousPasswordLogin })
+			other := model.User{Username: "taken-name", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, AffCode: "other-acct"}
+			require.NoError(t, model.DB.Create(&other).Error)
+			verify := func(identity service.AuthIdentity, scope, method, password string) (*service.SecurityProof, error) {
+				return service.VerifySecurityInput(identity, service.VerificationInput{Scope: scope, Method: method, Password: password})
+			}
+			_, err = verify(newIdentity(user.Id, model.LoginMethodPhoneSMS, true), service.VerificationScopePasswordSet, service.VerificationMethodSession, "")
+			require.Error(t, err)
+			_, err = verify(newIdentity(other.Id, model.LoginMethodPhoneSMS, false), service.VerificationScopePasswordSet, service.VerificationMethodSession, "")
+			require.Error(t, err)
+			identity := newIdentity(user.Id, model.LoginMethodPhoneSMS, false)
+			require.NoError(t, model.DB.Create(&model.TwoFA{UserId: user.Id, Secret: "JBSWY3DPEHPK3PXP", IsEnabled: true}).Error)
+			_, err = verify(identity, service.VerificationScopePasswordSet, service.VerificationMethodSession, "")
+			require.Error(t, err, "recent SMS cannot replace an enrolled second factor")
+			require.NoError(t, model.DB.Unscoped().Where("user_id = ?", user.Id).Delete(&model.TwoFA{}).Error)
+
+			change := func(body string, proof *service.SecurityProof, identity service.AuthIdentity) string {
+				token := ""
+				if proof != nil {
+					token = proof.ProofToken
+				}
+				return securityEnrollmentRequest(http.MethodPut, "/api/user/self", body, token, identity, UpdateSelf).Body.String()
+			}
+			require.Contains(t, change(`{"username":"plain-change"}`, nil, identity), `"success":false`)
+			proof, err := verify(identity, service.VerificationScopePasswordSet, service.VerificationMethodSession, "")
+			require.NoError(t, err)
+			require.Contains(t, change(`{"username":"taken-name","password":"password-example!42"}`, proof, identity), "Username is already in use")
+			proof, err = verify(identity, service.VerificationScopePasswordSet, service.VerificationMethodSession, "")
+			require.NoError(t, err)
+			require.Contains(t, change(`{"username":"my-exai-login","password":"password-example!42"}`, proof, identity), `"success":true`)
+			login := model.User{Username: "my-exai-login", Password: "password-example!42"}
+			require.NoError(t, login.ValidateAndFill())
+			require.Equal(t, user.Id, login.Id)
+			require.Equal(t, 42, login.Quota)
+
+			identity = newIdentity(user.Id, "password", false)
+			proof, err = verify(identity, service.VerificationScopePasswordChange, service.VerificationMethodPassword, "password-example!42")
+			require.NoError(t, err)
+			require.Contains(t, change(`{"original_password":"password-example!42","password":"another-example!42"}`, proof, identity), `"success":true`)
+			identity = newIdentity(user.Id, "password", false)
+			require.Contains(t, change(`{"username":"renamed-exai-login"}`, nil, identity), `"success":false`)
+			proof, err = verify(identity, service.VerificationScopeUsernameChange, service.VerificationMethodPassword, "another-example!42")
+			require.NoError(t, err)
+			require.Contains(t, change(`{"username":"renamed-exai-login"}`, proof, identity), `"success":true`)
+			login = model.User{Username: "renamed-exai-login", Password: "another-example!42"}
+			require.NoError(t, login.ValidateAndFill())
+			require.Equal(t, user.Id, login.Id)
 		})
 	}
 }

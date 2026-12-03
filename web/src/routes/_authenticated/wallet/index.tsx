@@ -26,16 +26,14 @@ const walletSearchSchema = z.object({
 })
 
 export const Route = createFileRoute('/_authenticated/wallet/')({
-  component: RouteComponent,
+  component: Wallet,
   validateSearch: walletSearchSchema,
-  beforeLoad: ({ location }) => {
+  beforeLoad: ({ location, search }) => {
     if (location.hash === 'wallet-add-funds') {
       throw redirect({ to: '/purchase', replace: true })
     }
+    if (search.show_history) {
+      throw redirect({ to: '/recharge-records', replace: true })
+    }
   },
 })
-
-function RouteComponent() {
-  const { show_history } = Route.useSearch()
-  return <Wallet initialShowHistory={show_history} />
-}

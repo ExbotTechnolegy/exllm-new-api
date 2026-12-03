@@ -70,7 +70,7 @@ export function PhoneSMSForm(props: {
   const [captcha, setCaptcha] = useState<PhoneCaptcha>()
   const [imageCode, setImageCode] = useState('')
   const security = useAccountSecurity()
-  const { handleLoginResult, redirectToLogin } = useAuthRedirect()
+  const { handleLoginResult } = useAuthRedirect()
   const { status } = useStatus()
   const legalDocuments = props.registration
     ? getRegistrationLegalDocuments(status, t)
@@ -95,6 +95,7 @@ export function PhoneSMSForm(props: {
         '/api/user/phone/captcha',
         {
           signal: controller.signal,
+          timeout: 10000,
           disableDuplicate: true,
           skipAuthRefresh: true,
           skipBusinessError: true,
@@ -120,7 +121,7 @@ export function PhoneSMSForm(props: {
   let endpoint = '/api/user/login/phone'
   let submitLabel = 'Sign in'
   if (props.binding) {
-    endpoint = '/api/user/self/phone'
+    endpoint = '/api/user/phone'
     submitLabel = 'Bind'
   } else if (props.registration) {
     endpoint = '/api/user/register/phone'
@@ -162,6 +163,7 @@ export function PhoneSMSForm(props: {
             { phone },
             {
               signal,
+              timeout: 15000,
               headers: { ...captchaHeaders, 'X-Security-Proof': proof },
               skipBusinessError: true,
             }
@@ -176,6 +178,7 @@ export function PhoneSMSForm(props: {
             : { phone },
           {
             headers: captchaHeaders,
+            timeout: 15000,
             skipAuthRefresh: true,
             skipBusinessError: true,
           }
@@ -206,6 +209,7 @@ export function PhoneSMSForm(props: {
             (
               await api.post(endpoint, payload, {
                 signal,
+                timeout: 15000,
                 skipBusinessError: true,
               })
             ).data
@@ -225,9 +229,9 @@ export function PhoneSMSForm(props: {
           },
           { skipAuthRefresh: true, skipBusinessError: true }
         )
-        requireServerSuccess(response.data)
-        toast.success(t('Account created! Please sign in'))
-        redirectToLogin()
+        const result = requireServerSuccess(response.data)
+        toast.success(t('Account created successfully'))
+        await handleLoginResult(result.data, '/security?setup_login=true')
       } else {
         const response = requireServerSuccess(
           (

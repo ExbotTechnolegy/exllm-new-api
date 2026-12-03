@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
 import { Mail, Smartphone, Shield, Send, Link2, Unlink } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -59,9 +58,9 @@ import {
   authRequestOptions,
   authResult,
 } from '@/lib/secure-verification'
-import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { useAccountSecurity } from '../hooks/use-account-security'
+import { usePhoneBinding } from '../hooks/use-phone-binding'
 import { EmailBindDialog } from './dialogs/email-bind-dialog'
 import { WeChatBindDialog } from './dialogs/wechat-bind-dialog'
 
@@ -93,14 +92,7 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
   const security = useAccountSecurity()
   const phoneAvailable = status?.phone_login_enabled === true
   const canBindPhone = profile?.role === ROLE.USER
-  const phoneBinding = useQuery({
-    queryKey: ['exai-phone-binding', security.sessionKey],
-    enabled: phoneAvailable && canBindPhone,
-    queryFn: async ({ signal }) =>
-      requireServerSuccess(
-        (await api.get('/api/user/self/phone', { signal })).data
-      ).data as { bound: boolean },
-  })
+  const phoneBinding = usePhoneBinding(profile?.role)
   const phoneBound = phoneBinding.data?.bound === true
   const unbinding = security.pending
   const [preparedBinding, setPreparedBinding] =
@@ -244,14 +236,15 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
 
   if (!profile || !status || loading) return null
 
+  const phoneBindingUnavailable = phoneBinding.isError || phoneBinding.isPaused
   let phoneBindingLabel = t('Not bound')
   if (!canBindPhone) {
     phoneBindingLabel = t(
       'Phone binding is only available for customer accounts.'
     )
-  } else if (phoneBinding.isError) {
+  } else if (phoneBindingUnavailable) {
     phoneBindingLabel = t('Unavailable')
-  } else if (!phoneBinding.data) {
+  } else if (phoneBinding.isFetching && !phoneBinding.data) {
     phoneBindingLabel = t('Loading')
   } else if (phoneBound) {
     phoneBindingLabel = t('Bound')
@@ -363,6 +356,8 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
           let actionLabel = t('Bind')
           if (binding.isBound && binding.id === 'email') {
             actionLabel = t('Change')
+          } else if (isPhone && phoneBindingUnavailable) {
+            actionLabel = t('Retry')
           } else if (binding.isBound) {
             actionLabel = t('Bound')
           } else if (isPhone) {
@@ -405,16 +400,24 @@ export function AccountBindings({ profile, onUpdate }: AccountBindingsProps) {
                   </p>
                 </div>
               </div>
-              {(!isPhone || (canBindPhone && !phoneBound)) && (
+              {(!isPhone ||
+                (canBindPhone && (!phoneBound || phoneBindingUnavailable))) && (
                 <Button
                   variant='outline'
                   size='sm'
                   className='h-7 shrink-0 px-2.5 text-xs'
-                  onClick={binding.onBind}
+                  onClick={
+                    isPhone && phoneBindingUnavailable
+                      ? () => void phoneBinding.refetch()
+                      : binding.onBind
+                  }
                   disabled={
                     bindingsLocked ||
-                    (isPhone && phoneBinding.data?.bound !== false) ||
-                    (binding.isBound && binding.id !== 'email')
+                    (isPhone && phoneBinding.isFetching) ||
+                    (isPhone &&
+                      !phoneBindingUnavailable &&
+                      phoneBinding.data?.bound !== false) ||
+                    (binding.isBound && !isPhone && binding.id !== 'email')
                   }
                 >
                   {actionLabel}

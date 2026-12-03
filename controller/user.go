@@ -893,6 +893,7 @@ func UpdateSelf(c *gin.Context) {
 		return
 	}
 
+	user.Username = strings.TrimSpace(user.Username)
 	if err := common.Validate.StructExcept(&user, "Password"); err != nil {
 		common.ApiErrorT(c, "Invalid input")
 		return
@@ -924,7 +925,28 @@ func UpdateSelf(c *gin.Context) {
 			return
 		}
 		cleanUser.OriginalPassword = user.OriginalPassword
+		if cleanUser.Username != "" && cleanUser.Username != current.Username {
+			exists, err := model.CheckUserExistOrDeleted(cleanUser.Username, "")
+			if err != nil {
+				writeSecurityOperationError(c, err)
+				return
+			}
+			if exists {
+				common.ApiErrorT(c, "Username is already in use")
+				return
+			}
+			if firstPassword && current.DisplayName == current.Username && cleanUser.DisplayName == "" {
+				cleanUser.DisplayName = cleanUser.Username
+			}
+		}
 		if err := model.ChangeUserPassword(identity, &cleanUser, firstPassword); err != nil {
+			if cleanUser.Username != "" && cleanUser.Username != current.Username {
+				// The unique database constraint also covers simultaneous requests.
+				if exists, lookupErr := model.CheckUserExistOrDeleted(cleanUser.Username, ""); lookupErr == nil && exists {
+					common.ApiErrorT(c, "Username is already in use")
+					return
+				}
+			}
 			writeSecurityOperationError(c, err)
 			return
 		}
@@ -949,6 +971,28 @@ func UpdateSelf(c *gin.Context) {
 		})
 		return
 	}
+	if cleanUser.Username != "" {
+		current, err := model.GetSelfUserById(cleanUser.Id)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if current.Username != cleanUser.Username {
+			if current.Role == common.RoleCommonUser && !current.HasPassword {
+				bound, err := service.HasPhoneBinding(current.Id)
+				if err != nil {
+					common.ApiError(c, err)
+					return
+				}
+				if bound {
+					common.ApiErrorT(c, "Set your username together with your first password in Security & Access.")
+					return
+				}
+			}
+			updateVerifiedUsername(c, cleanUser.Username)
+			return
+		}
+	}
 	if err := cleanUser.Update(false); err != nil {
 		common.ApiError(c, err)
 		return
@@ -956,6 +1000,46 @@ func UpdateSelf(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
 	return
+}
+
+func updateVerifiedUsername(c *gin.Context, username string) {
+	identity, ok := middleware.GetStepUpIdentity(c)
+	if !ok {
+		writeSecurityOperationError(c, service.ErrAuthTokenInvalid)
+		return
+	}
+	if middleware.RequireSecurityProof(c, service.VerificationOperation{Scope: service.VerificationScopeUsernameChange}) == nil {
+		return
+	}
+	exists, err := model.CheckUserExistOrDeleted(username, "")
+	if err != nil {
+		writeSecurityOperationError(c, err)
+		return
+	}
+	if exists {
+		common.ApiErrorT(c, "Username is already in use")
+		return
+	}
+	if err := model.ChangeUsername(identity, username); err != nil {
+		if exists, lookupErr := model.CheckUserExistOrDeleted(username, ""); lookupErr == nil && exists {
+			common.ApiErrorT(c, "Username is already in use")
+			return
+		}
+		writeSecurityOperationError(c, err)
+		return
+	}
+	if err := model.PublishUserAuthCache(identity.UserID); err != nil {
+		writeSecurityOperationError(c, err)
+		return
+	}
+	bundle, err := service.AdvanceCurrentSessionToUserVersion(identity, "username_changed")
+	if err != nil {
+		writeSecurityOperationError(c, err)
+		return
+	}
+	recordUserSecurityAudit(c, identity.UserID, "user.username_change", map[string]any{"success": true})
+	setAuthNoStore(c)
+	common.ApiSuccess(c, authRotationData(bundle))
 }
 
 func DeleteUser(c *gin.Context) {

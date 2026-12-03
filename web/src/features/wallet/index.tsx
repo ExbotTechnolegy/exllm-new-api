@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Link } from '@tanstack/react-router'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -24,25 +25,17 @@ import { Button } from '@/components/ui/button'
 import { getSelf } from '@/lib/api'
 
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
-import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { TransferDialog } from './components/dialogs/transfer-dialog'
 import { SubscriptionPlansCard } from './components/subscription-plans-card'
 import { WalletStatsCard } from './components/wallet-stats-card'
 import { useAffiliate, useTopupInfo } from './hooks'
 import type { UserWalletData } from './types'
 
-export function Wallet({
-  initialShowHistory,
-}: {
-  initialShowHistory?: boolean
-}) {
+export function Wallet() {
   const { t } = useTranslation()
   const [user, setUser] = useState<UserWalletData | null>(null)
   const [userLoading, setUserLoading] = useState(true)
   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
-  const [billingDialogOpen, setBillingDialogOpen] = useState(
-    Boolean(initialShowHistory)
-  )
   const { topupInfo } = useTopupInfo()
   const {
     affiliateLink,
@@ -71,13 +64,6 @@ export function Wallet({
     fetchUser()
   }, [fetchUser])
 
-  useEffect(() => {
-    if (initialShowHistory) {
-      setBillingDialogOpen(true)
-      window.history.replaceState({}, '', window.location.pathname)
-    }
-  }, [initialShowHistory])
-
   // Handle transfer
   const handleTransfer = async (amount: number) => {
     const success = await transferQuota(amount)
@@ -95,9 +81,10 @@ export function Wallet({
           <Button
             size='sm'
             variant='outline'
-            onClick={() => setBillingDialogOpen(true)}
+            nativeButton={false}
+            render={<Link to='/recharge-records' />}
           >
-            {t('Order History')}
+            {t('Recharge records')}
           </Button>
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
@@ -127,10 +114,6 @@ export function Wallet({
         onConfirm={handleTransfer}
         availableQuota={user?.aff_quota ?? 0}
         transferring={transferring}
-      />
-      <BillingHistoryDialog
-        open={billingDialogOpen}
-        onOpenChange={setBillingDialogOpen}
       />
     </>
   )
