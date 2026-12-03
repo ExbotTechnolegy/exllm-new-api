@@ -213,6 +213,7 @@ it.each([false, true])(
         />
       </QueryClientProvider>
     )
+    if (configured) expect(screen.getByText('Up 100%')).toBeVisible()
     await act(() => i18next.changeLanguage('zhCN'))
     expect(screen.getAllByText('图片生成单价')).toHaveLength(2)
     expect(screen.getAllByText(configured ? '/ 张' : '张')).toHaveLength(2)
@@ -642,6 +643,19 @@ function renderModelDetails(target: PricingModel) {
     </QueryClientProvider>
   )
 }
+
+it('shows a percentage adjustment in the ordinary group pricing table', () => {
+  renderModelDetails({
+    ...model,
+    billing_mode: undefined,
+    billing_expr: undefined,
+    billing_usage_schema: undefined,
+  })
+  expect(
+    screen.getByRole('columnheader', { name: 'Price adjustment' })
+  ).toBeVisible()
+  expect(screen.getByRole('cell', { name: 'Up 100%' })).toBeVisible()
+})
 
 it('shows the chat token price beside a plugin that cannot use it when ordinary requests still pay it', async () => {
   renderModelDetails({

@@ -79,7 +79,11 @@ import {
   type DynamicPriceEntry,
 } from '../lib/dynamic-price'
 import { parseTags } from '../lib/filters'
-import { getAvailableGroups, isTokenBasedModel } from '../lib/model-helpers'
+import {
+  formatGroupPriceAdjustment,
+  getAvailableGroups,
+  isTokenBasedModel,
+} from '../lib/model-helpers'
 import {
   withBasePricing,
   withOrdinaryPricing,
@@ -1248,7 +1252,8 @@ function ProviderGroupPricingSection(
                     size='sm'
                   />
                   <span className='text-muted-foreground font-mono text-xs'>
-                    {ratio}x
+                    {formatGroupPriceAdjustment(props.groupRatio[group], t) ??
+                      t('Base Price')}
                   </span>
                 </div>
                 <StaticDataTable
@@ -1447,10 +1452,12 @@ function ProviderGroupPricingSection(
           },
           {
             id: 'ratio',
-            header: t('Ratio'),
+            header: t('Price adjustment'),
             className: thClass,
             cellClassName: 'text-muted-foreground py-2.5 font-mono',
-            cell: (group) => `${props.groupRatio[group] || 1}x`,
+            cell: (group) =>
+              formatGroupPriceAdjustment(props.groupRatio[group], t) ??
+              t('Base Price'),
           },
           ...(isTokenBased
             ? [

@@ -16,6 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { TFunction } from 'i18next'
+
+import { formatPercent } from '@/lib/format'
+
 import { EXCLUDED_GROUPS, FILTER_ALL, QUOTA_TYPE_VALUES } from '../constants'
 import type { PricingModel } from '../types'
 
@@ -48,6 +52,20 @@ export function getConfiguredGroupRatio(
 ): number {
   const ratio = groupRatio[group]
   return typeof ratio === 'number' && Number.isFinite(ratio) ? ratio : 1
+}
+
+export function formatGroupPriceAdjustment(
+  ratio: number | undefined,
+  t: TFunction
+): string | undefined {
+  if (ratio == null || !Number.isFinite(ratio) || ratio < 0 || ratio === 1) {
+    return undefined
+  }
+  const change = Math.abs(1 - ratio) * 100
+  if (!Number.isFinite(change)) return undefined
+  const percent =
+    change < 0.005 ? `<${formatPercent(0.01)}` : formatPercent(change)
+  return t(ratio < 1 ? 'Down {{percent}}' : 'Up {{percent}}', { percent })
 }
 
 /**

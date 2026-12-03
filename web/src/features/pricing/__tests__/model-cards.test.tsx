@@ -226,9 +226,23 @@ describe('model cards', () => {
           onGroupChange={onGroupChange}
           onTagChange={noop}
           vendors={[]}
-          groups={[group]}
+          groups={[
+            group,
+            'discount-20',
+            'discount-40',
+            'free',
+            'regular',
+            'marked-up',
+          ]}
           groupLabels={groupLabels}
-          groupRatios={{ [group]: 0.096 }}
+          groupRatios={{
+            [group]: 0.096,
+            'discount-20': 0.8,
+            'discount-40': 0.6,
+            free: 0,
+            regular: 1,
+            'marked-up': 1.2,
+          }}
           tags={[]}
           models={models}
           hasActiveFilters={false}
@@ -247,6 +261,20 @@ describe('model cards', () => {
     ])
     expect(screen.getAllByText(displayName)).toHaveLength(2)
     expect(screen.queryByText(group)).not.toBeInTheDocument()
+    expect(screen.getByText('discount-20').closest('button')).toHaveTextContent(
+      'Down 20%'
+    )
+    expect(screen.getByText('discount-40').closest('button')).toHaveTextContent(
+      'Down 40%'
+    )
+    expect(screen.getByText('free').closest('button')).toHaveTextContent(
+      'Down 100%'
+    )
+    expect(screen.getByRole('button', { name: 'regular' })).toBeVisible()
+    expect(screen.getByText('marked-up').closest('button')).toHaveTextContent(
+      'Up 20%'
+    )
+    expect(screen.getByText('Down 90.4%')).toBeVisible()
   })
 
   it('shows server history for idle models while preserving the current window metrics', async () => {
