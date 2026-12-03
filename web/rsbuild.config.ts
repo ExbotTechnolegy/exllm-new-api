@@ -55,6 +55,7 @@ export default defineConfig(({ envMode }) => {
     source: {
       entry: {
         index: './src/main.tsx',
+        'landing/public': './src/landing.tsx',
       },
     },
     resolve: {
@@ -63,7 +64,10 @@ export default defineConfig(({ envMode }) => {
       },
     },
     html: {
-      template: './index.html',
+      template: ({ entryName }) =>
+        entryName === 'landing/public'
+          ? '../exllm-site/landing/public.html'
+          : './index.html',
       // The template owns the favicon. Keep public/favicon.ico as a fallback asset.
       tags: (tags) =>
         tags.filter((tag) => tag.tag !== 'link' || tag.attrs?.rel !== 'icon'),
@@ -74,12 +78,6 @@ export default defineConfig(({ envMode }) => {
       proxy: devProxy,
     },
     output: {
-      copy: [
-        {
-          from: path.resolve(__dirname, '../exllm-site/landing/public.html'),
-          to: 'landing/public.html',
-        },
-      ],
       // Production optimizations
       minify: isProd,
       target: 'web',

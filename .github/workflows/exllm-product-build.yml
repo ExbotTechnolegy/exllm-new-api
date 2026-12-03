@@ -40,10 +40,12 @@ jobs:
             DISABLE_ESLINT_PLUGIN=true VITE_REACT_APP_VERSION="$version" bun run build
           )
           test -s web/dist/index.html
+          test -s web/dist/landing/public.html
 
           package="$RUNNER_TEMP/package"
           artifacts="$RUNNER_TEMP/artifacts"
           mkdir -p "$package" "$artifacts"
+          cp web/dist/landing/public.html "$package/landing.html"
           go build -trimpath -ldflags "-s -w -X github.com/QuantumNous/new-api/common.Version=$version" -o "$package/new-api" .
           test "$(env -u VERSION "$package/new-api" --version)" = "$version"
           go version -m "$package/new-api" > "$RUNNER_TEMP/build-info"
@@ -62,7 +64,11 @@ jobs:
 
           cp LICENSE NOTICE THIRD-PARTY-LICENSES.md "$package/"
           tar -czf "$artifacts/new-api-linux-amd64.tar.gz" -C "$package" new-api LICENSE NOTICE THIRD-PARTY-LICENSES.md
-          git archive --format=tar "$GITHUB_SHA" exllm-site | gzip -n > "$artifacts/exllm-site.tar.gz"
+          site="$RUNNER_TEMP/site"
+          mkdir -p "$site"
+          git archive --format=tar "$GITHUB_SHA" exllm-site | tar -x -C "$site"
+          cp "$package/landing.html" "$site/exllm-site/landing/public.html"
+          tar -czf "$artifacts/exllm-site.tar.gz" -C "$site" exllm-site
           tar -tzf "$artifacts/exllm-site.tar.gz" > "$RUNNER_TEMP/site-files"
           grep -Fx exllm-site/landing/public.html "$RUNNER_TEMP/site-files"
           grep -Fx exllm-site/exai-wordmark-light.svg "$RUNNER_TEMP/site-files"
