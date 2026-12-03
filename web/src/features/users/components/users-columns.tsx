@@ -42,6 +42,7 @@ import {
   USER_ROLES,
   isUserDeleted,
 } from '../constants'
+import { formatUserPhone } from '../lib/user-phone'
 import type { User } from '../types'
 import { DataTableRowActions } from './data-table-row-actions'
 import { UserQuotaCell } from './user-quota-cell'
@@ -103,9 +104,9 @@ export function useUsersColumns(): ColumnDef<User>[] {
           return (
             <div className='flex min-w-[160px] flex-col gap-1'>
               <div className='flex items-center gap-2'>
-                <LongText className='max-w-[140px] text-sm font-normal'>
+                <span className='text-sm font-normal break-all'>
                   {username}
-                </LongText>
+                </span>
                 {remark && (
                   <Tooltip>
                     <TooltipTrigger
@@ -139,6 +140,18 @@ export function useUsersColumns(): ColumnDef<User>[] {
         enableHiding: false,
         size: 220,
         meta: { mobileTitle: true },
+      },
+      {
+        accessorKey: 'phone_number',
+        header: t('Phone number'),
+        cell: ({ row }) => (
+          <span className='text-sm tabular-nums'>
+            {formatUserPhone(row.original, t)}
+          </span>
+        ),
+        enableSorting: false,
+        size: 155,
+        meta: { mobileOrder: 15 },
       },
       {
         accessorKey: 'status',

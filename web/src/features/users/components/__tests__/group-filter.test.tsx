@@ -65,6 +65,8 @@ async function renderUsers(initialEntry = '/users/') {
             {
               id: 2,
               username: 'premium-user',
+              phone_bound: true,
+              phone_number: '138****1234',
               display_name: '',
               role: 1,
               status: 1,
@@ -151,4 +153,13 @@ it('restores the user group filter from the page URL on load', async () => {
   expect(get).toHaveBeenCalledWith(premiumSearchUrl)
   expect(get).not.toHaveBeenCalledWith('/api/user/', expect.anything())
   expect(getGroupFilterTrigger()).toHaveTextContent('premium')
+})
+
+it('shows the full username and masked number in the admin list', async () => {
+  await renderUsers()
+  expect(await screen.findByText('premium-user')).toBeVisible()
+  expect(
+    screen.getByRole('columnheader', { name: 'Phone number' })
+  ).toBeVisible()
+  expect(screen.getByText('138****1234')).toBeVisible()
 })

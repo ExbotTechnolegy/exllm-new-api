@@ -72,6 +72,10 @@ func PhoneLogin(c *gin.Context) {
 		writePhoneSMSError(c, service.ErrPhoneSMSInvalid)
 		return
 	}
+	// Legacy bindings gain a contact number only after a fresh SMS proof.
+	if err := service.StoreVerifiedPhoneContact(model.DB.WithContext(c.Request.Context()), user.Id, proof.Subject, request.Phone); err != nil {
+		common.SysLog("Could not update the verified phone contact")
+	}
 	c.Set("login_method", "phone_sms")
 	setupLogin(user, nil, c)
 }
@@ -143,7 +147,10 @@ func PhoneBind(c *gin.Context) {
 		if user.Role != common.RoleCommonUser {
 			return service.ErrVerificationForbidden
 		}
-		return model.ClaimExternalIdentityWithTx(tx, service.PhoneBindingProvider, proof.Subject, identity.UserID)
+		if err := model.ClaimExternalIdentityWithTx(tx, service.PhoneBindingProvider, proof.Subject, identity.UserID); err != nil {
+			return err
+		}
+		return service.StoreVerifiedPhoneContact(tx, identity.UserID, proof.Subject, request.Phone)
 	})
 	if err != nil {
 		writePhoneSMSError(c, err)

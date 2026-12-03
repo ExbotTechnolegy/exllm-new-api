@@ -97,6 +97,7 @@ import {
   transformFormDataToPayload,
   transformUserToFormDefaults,
 } from '../lib'
+import { formatUserPhone } from '../lib/user-phone'
 import type { User } from '../types'
 import { UserQuotaDialog } from './user-quota-dialog'
 import { useUsers } from './users-provider'
@@ -118,6 +119,7 @@ export function UsersMutateDrawer({
   const currentUser = useAuthStore((s) => s.auth.user)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [quotaDialogOpen, setQuotaDialogOpen] = useState(false)
+  const [userDetails, setUserDetails] = useState<User>()
   // Matrix as loaded from the server; an unchanged matrix is not resubmitted so
   // routine edits of an administrator do not require step-up verification.
   const loadedPermissions = useRef<AdminPermissionMatrix | undefined>(undefined)
@@ -146,17 +148,25 @@ export function UsersMutateDrawer({
   // Load existing data when updating
   useEffect(() => {
     if (open && isUpdate && currentRow) {
-      // For update, fetch fresh data
+      let active = true
       getUser(currentRow.id)
         .then((result) => {
+          if (!active) return
           if (result.success && result.data) {
+            setUserDetails(result.data)
             loadedPermissions.current = result.data.admin_permissions
             form.reset(transformUserToFormDefaults(result.data))
           } else {
             handleServerError(result, t('Failed to load'))
           }
         })
-        .catch((error) => handleServerError(error, t('Failed to load')))
+        .catch((error) => {
+          if (active) handleServerError(error, t('Failed to load'))
+        })
+      return () => {
+        active = false
+        setUserDetails(undefined)
+      }
     } else if (open && !isUpdate) {
       // For create, reset to defaults
       form.reset(USER_FORM_DEFAULT_VALUES)
@@ -265,6 +275,7 @@ export function UsersMutateDrawer({
     try {
       const result = requireServerSuccess(await getUser(currentRow.id))
       if (result.success && result.data) {
+        setUserDetails(result.data)
         loadedPermissions.current = result.data.admin_permissions
         form.reset(transformUserToFormDefaults(result.data))
       }
@@ -327,6 +338,20 @@ export function UsersMutateDrawer({
                     </FormItem>
                   )}
                 />
+
+                {currentRow && (
+                  <dl className='space-y-1'>
+                    <dt className='text-sm font-medium'>{t('Phone number')}</dt>
+                    <dd className='text-sm tabular-nums'>
+                      {formatUserPhone(
+                        userDetails?.id === currentRow.id
+                          ? userDetails
+                          : currentRow,
+                        t
+                      )}
+                    </dd>
+                  </dl>
+                )}
 
                 {!isUpdate && (
                   <FormField

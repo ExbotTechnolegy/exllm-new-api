@@ -3725,6 +3725,7 @@
     "Linked account": "Tài khoản đã liên kết",
     "Linked models": "Mô hình liên kết",
     "Linked records are counted once. Matching rules show their covered models separately.": "Mỗi bản ghi liên kết được tính một lần. Số mô hình khớp quy tắc được hiển thị riêng.",
+    "Linked. Number available after next SMS verification": "Đã liên kết, số sẽ hiển thị sau lần xác minh SMS tiếp theo",
     "Links must use http, https or mailto, or be relative": "Liên kết phải dùng http, https hoặc mailto, hoặc là đường dẫn tương đối",
     "Linux DO trust level does not meet the minimum required by administrator": "Cấp độ tin cậy Linux DO chưa đạt mức tối thiểu do quản trị viên đặt",
     "LinuxDO": "LinuxDO",

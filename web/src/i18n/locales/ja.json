@@ -3725,6 +3725,7 @@
     "Linked account": "連携済みアカウント",
     "Linked models": "関連モデル",
     "Linked records are counted once. Matching rules show their covered models separately.": "関連件数は情報レコードごとに数えます。ルールが対象とするモデル数は別途表示します。",
+    "Linked. Number available after next SMS verification": "連携済み。次回のSMS認証後に表示されます",
     "Links must use http, https or mailto, or be relative": "リンクは http、https、mailto のいずれか、または相対パスにしてください",
     "Linux DO trust level does not meet the minimum required by administrator": "Linux DO の信頼レベルが管理者の設定した最低レベルに達していません",
     "LinuxDO": "LinuxDO",

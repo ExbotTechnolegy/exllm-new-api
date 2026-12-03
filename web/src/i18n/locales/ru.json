@@ -3725,6 +3725,7 @@
     "Linked account": "Привязанный аккаунт",
     "Linked models": "Связанные модели",
     "Linked records are counted once. Matching rules show their covered models separately.": "Каждая связанная запись учитывается один раз. Модели, охваченные правилами, считаются отдельно.",
+    "Linked. Number available after next SMS verification": "Привязан, номер появится после следующего подтверждения по СМС",
     "Links must use http, https or mailto, or be relative": "Ссылки должны использовать http, https или mailto либо быть относительными",
     "Linux DO trust level does not meet the minimum required by administrator": "Уровень доверия Linux DO ниже минимального, установленного администратором",
     "LinuxDO": "LinuxDO",

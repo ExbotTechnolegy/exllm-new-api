@@ -3725,6 +3725,7 @@
     "Linked account": "Compte associé",
     "Linked models": "Modèles associés",
     "Linked records are counted once. Matching rules show their covered models separately.": "Chaque fiche associée compte une fois. Les modèles couverts par les règles sont comptés séparément.",
+    "Linked. Number available after next SMS verification": "Associé, numéro disponible après la prochaine vérification par SMS",
     "Links must use http, https or mailto, or be relative": "Les liens doivent utiliser http, https ou mailto, ou être relatifs",
     "Linux DO trust level does not meet the minimum required by administrator": "Le niveau de confiance Linux DO n’atteint pas le minimum requis par l’administrateur",
     "LinuxDO": "LinuxDO",

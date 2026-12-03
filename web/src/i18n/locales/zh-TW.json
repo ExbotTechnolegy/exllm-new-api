@@ -3725,6 +3725,7 @@
     "Linked account": "已綁定帳號",
     "Linked models": "關聯模型",
     "Linked records are counted once. Matching rules show their covered models separately.": "關聯數量依資料記錄統計，匹配規則涵蓋的模型數量另行顯示。",
+    "Linked. Number available after next SMS verification": "已綁定，待下次簡訊驗證後顯示",
     "Links must use http, https or mailto, or be relative": "連結只能使用 http、https、mailto 或相對位址",
     "Linux DO trust level does not meet the minimum required by administrator": "Linux DO 信任等級未達到管理員設定的最低信任等級",
     "LinuxDO": "LinuxDO",
