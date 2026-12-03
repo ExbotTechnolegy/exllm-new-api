@@ -5686,6 +5686,7 @@
     "Resend ({{seconds}}s)": "重新發送 ({{seconds}}s)",
     "Resend API key": "Resend API 金鑰",
     "Resend API key is not configured or invalid": "Resend API 金鑰未設定或無效",
+    "Resend code": "重新取得驗證碼",
     "Resend codes": "重新傳送驗證碼",
     "Resend email delivery failed (HTTP {{status}})": "Resend 傳送郵件失敗（HTTP {{status}}）",
     "Resend in {{seconds}}s": "{{seconds}} 秒後重送",

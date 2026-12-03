@@ -5686,6 +5686,7 @@
     "Resend ({{seconds}}s)": "Отправить повторно ({{seconds}}с)",
     "Resend API key": "API-ключ Resend",
     "Resend API key is not configured or invalid": "API-ключ Resend не задан или недействителен",
+    "Resend code": "Отправить код снова",
     "Resend codes": "Отправить коды повторно",
     "Resend email delivery failed (HTTP {{status}})": "Resend не смог отправить письмо (HTTP {{status}})",
     "Resend in {{seconds}}s": "Повторная отправка через {{seconds}} с",

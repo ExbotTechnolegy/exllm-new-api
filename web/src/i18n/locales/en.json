@@ -5686,6 +5686,7 @@
     "Resend ({{seconds}}s)": "Resend ({{seconds}}s)",
     "Resend API key": "Resend API key",
     "Resend API key is not configured or invalid": "Resend API key is not configured or invalid",
+    "Resend code": "Resend code",
     "Resend codes": "Resend codes",
     "Resend email delivery failed (HTTP {{status}})": "Resend email delivery failed (HTTP {{status}})",
     "Resend in {{seconds}}s": "Resend in {{seconds}}s",

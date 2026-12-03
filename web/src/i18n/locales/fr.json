@@ -5686,6 +5686,7 @@
     "Resend ({{seconds}}s)": "Renvoyer ({{seconds}}s)",
     "Resend API key": "Clé API Resend",
     "Resend API key is not configured or invalid": "La clé API Resend est absente ou invalide",
+    "Resend code": "Renvoyer le code",
     "Resend codes": "Renvoyer les codes",
     "Resend email delivery failed (HTTP {{status}})": "Resend n’a pas pu envoyer l’e-mail (HTTP {{status}})",
     "Resend in {{seconds}}s": "Renvoyer dans {{seconds}} s",

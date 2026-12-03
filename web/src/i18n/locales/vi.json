@@ -5686,6 +5686,7 @@
     "Resend ({{seconds}}s)": "Gửi lại ({{seconds}}s)",
     "Resend API key": "Khóa API Resend",
     "Resend API key is not configured or invalid": "Khóa API Resend chưa được cấu hình hoặc không hợp lệ",
+    "Resend code": "Gửi lại mã",
     "Resend codes": "Gửi lại mã",
     "Resend email delivery failed (HTTP {{status}})": "Resend không gửi được email (HTTP {{status}})",
     "Resend in {{seconds}}s": "Gửi lại sau {{seconds}} giây",

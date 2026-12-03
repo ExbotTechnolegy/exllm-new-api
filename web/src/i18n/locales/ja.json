@@ -5686,6 +5686,7 @@
     "Resend ({{seconds}}s)": "再送信 ({{seconds}}秒)",
     "Resend API key": "Resend API キー",
     "Resend API key is not configured or invalid": "Resend API キーが未設定か無効です",
+    "Resend code": "認証コードを再送",
     "Resend codes": "コードを再送信",
     "Resend email delivery failed (HTTP {{status}})": "Resend でメールを送信できませんでした（HTTP {{status}}）",
     "Resend in {{seconds}}s": "{{seconds}}秒後に再送信",

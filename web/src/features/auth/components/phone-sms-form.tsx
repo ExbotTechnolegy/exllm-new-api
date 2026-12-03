@@ -63,6 +63,7 @@ export function PhoneSMSForm(props: {
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
   const [flowToken, setFlowToken] = useState('')
+  const [resending, setResending] = useState(false)
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
   const [captchaKey, setCaptchaKey] = useState(0)
@@ -77,10 +78,12 @@ export function PhoneSMSForm(props: {
   const consentPending = legalDocuments.length > 0 && !agreed
 
   const validPhone = /^(?:\+86)?1[3-9][0-9]{9}$/.test(phone.trim())
+  const showResend = flowToken !== '' && !resending
+  const showCaptcha = validPhone && !showResend
   const captchaReady = Boolean(captcha && /^[0-9]{5}$/.test(imageCode))
 
   useEffect(() => {
-    if (!validPhone) return
+    if (!showCaptcha) return
     const controller = new AbortController()
     void api
       .get<{ success: boolean; message?: string; data?: PhoneCaptcha }>(
@@ -102,7 +105,7 @@ export function PhoneSMSForm(props: {
         if (!controller.signal.aborted) handleServerError(error)
       })
     return () => controller.abort()
-  }, [validPhone, captchaKey])
+  }, [showCaptcha, captchaKey])
 
   function refreshCaptcha() {
     setCaptcha(undefined)
@@ -179,6 +182,7 @@ export function PhoneSMSForm(props: {
       if (result) {
         setCode('')
         setFlowToken(result.flow_token)
+        setResending(false)
       }
     } catch (error) {
       handleServerError(error)
@@ -191,7 +195,9 @@ export function PhoneSMSForm(props: {
 
   async function finish(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || consentPending || !flowToken || !/^[0-9]{6}$/.test(code)) return
+    if (busy || consentPending || !flowToken || !/^[0-9]{6}$/.test(code)) {
+      return
+    }
     setBusy(true)
     const payload = { phone, code, flow_token: flowToken }
     try {
@@ -269,11 +275,12 @@ export function PhoneSMSForm(props: {
                 setImageCode('')
               }
               setFlowToken('')
+              setResending(false)
               setCode('')
             }}
           />
         </div>
-        {validPhone && (
+        {showCaptcha && (
           <div className='space-y-2'>
             <Label htmlFor={captchaId}>{t('Image verification code')}</Label>
             <div className='flex gap-2'>
@@ -327,10 +334,17 @@ export function PhoneSMSForm(props: {
               type='button'
               variant='outline'
               className={cn(codeActionClass, 'rounded-md')}
-              disabled={busy || !validPhone || !captchaReady || consentPending}
-              onClick={() => void send()}
+              disabled={
+                busy ||
+                consentPending ||
+                !validPhone ||
+                (!showResend && !captchaReady)
+              }
+              onClick={
+                showResend ? () => setResending(true) : () => void send()
+              }
             >
-              {t('Send code')}
+              {t(showResend ? 'Resend code' : 'Send code')}
             </Button>
           </div>
         </div>
