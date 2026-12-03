@@ -21,7 +21,6 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { LegalConsent } from '@/components/legal-consent'
-import { Turnstile } from '@/components/turnstile'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -33,7 +32,6 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { useAuthRedirect } from '../hooks/use-auth-redirect'
-import { useTurnstile } from '../hooks/use-turnstile'
 import { getRegistrationLegalDocuments } from '../lib/registration-legal'
 import { getAffiliateCode } from '../lib/storage'
 import { SecureVerificationDialog } from '../secure-verification/components/secure-verification-dialog'
@@ -42,6 +40,11 @@ import type { ApiResponse, LoginResponse } from '../types'
 interface PhoneSMSStart extends AccountSecurityResult {
   flow_token: string
   resend_after: number
+}
+
+interface PhoneCaptcha {
+  id: string
+  image: string
 }
 
 export function PhoneSMSForm(props: {
@@ -53,6 +56,7 @@ export function PhoneSMSForm(props: {
   const { t } = useTranslation()
   const phoneId = useId()
   const codeId = useId()
+  const captchaId = useId()
   const [agreed, setAgreed] = useState(false)
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
@@ -60,8 +64,9 @@ export function PhoneSMSForm(props: {
   const [busy, setBusy] = useState(false)
   const [cooldown, setCooldown] = useState(0)
   const [captchaKey, setCaptchaKey] = useState(0)
+  const [captcha, setCaptcha] = useState<PhoneCaptcha>()
+  const [imageCode, setImageCode] = useState('')
   const security = useAccountSecurity()
-  const captcha = useTurnstile()
   const { handleLoginResult, redirectToLogin } = useAuthRedirect()
   const { status } = useStatus()
   const legalDocuments = props.registration
@@ -76,6 +81,39 @@ export function PhoneSMSForm(props: {
   }, [cooldown])
 
   const validPhone = /^(?:\+86)?1[3-9][0-9]{9}$/.test(phone.trim())
+  const showCaptcha = validPhone && cooldown === 0
+  const captchaReady = Boolean(captcha && /^[0-9]{5}$/.test(imageCode))
+
+  useEffect(() => {
+    if (!showCaptcha) return
+    const controller = new AbortController()
+    void api
+      .get<{ success: boolean; message?: string; data?: PhoneCaptcha }>(
+        '/api/user/phone/captcha',
+        {
+          signal: controller.signal,
+          disableDuplicate: true,
+          skipAuthRefresh: true,
+          skipBusinessError: true,
+        }
+      )
+      .then((response) => {
+        if (!controller.signal.aborted) {
+          setCaptcha(requireServerSuccess(response.data).data)
+        }
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) handleServerError(error)
+      })
+    return () => controller.abort()
+  }, [showCaptcha, captchaKey])
+
+  function refreshCaptcha() {
+    setCaptcha(undefined)
+    setImageCode('')
+    setCaptchaKey((previous) => previous + 1)
+  }
+
   let endpoint = '/api/user/login/phone'
   let submitLabel = 'Sign in'
   if (props.binding) {
@@ -89,6 +127,8 @@ export function PhoneSMSForm(props: {
   async function send() {
     if (
       !validPhone ||
+      !captcha ||
+      !captchaReady ||
       busy ||
       security.pending ||
       cooldown > 0 ||
@@ -99,6 +139,10 @@ export function PhoneSMSForm(props: {
     setCode('')
     setFlowToken('')
     setBusy(true)
+    const captchaHeaders = {
+      'X-Phone-Captcha-Id': captcha.id,
+      'X-Phone-Captcha-Code': imageCode,
+    }
     try {
       let result: PhoneSMSStart | undefined
       if (props.binding) {
@@ -115,26 +159,20 @@ export function PhoneSMSForm(props: {
             { phone },
             {
               signal,
-              headers: { 'X-Security-Proof': proof },
+              headers: { ...captchaHeaders, 'X-Security-Proof': proof },
               skipBusinessError: true,
             }
           )
           return requireServerSuccess(response.data).data as PhoneSMSStart
         })
       } else {
-        if (!captcha.validateTurnstile()) return
-        const turnstile = captcha.turnstileToken
-        if (captcha.isTurnstileEnabled) {
-          captcha.setTurnstileToken('')
-          setCaptchaKey((previous) => previous + 1)
-        }
         const response = await api.post(
           `${endpoint}/send`,
           props.registration
             ? { phone, agreed_to_legal_terms: agreed }
             : { phone },
           {
-            params: { turnstile },
+            headers: captchaHeaders,
             skipAuthRefresh: true,
             skipBusinessError: true,
           }
@@ -148,6 +186,7 @@ export function PhoneSMSForm(props: {
     } catch (error) {
       handleServerError(error)
     } finally {
+      refreshCaptcha()
       setBusy(false)
     }
   }
@@ -224,19 +263,51 @@ export function PhoneSMSForm(props: {
             value={phone}
             disabled={busy}
             onChange={(event) => {
-              setPhone(event.target.value)
+              const nextPhone = event.target.value
+              setPhone(nextPhone)
+              if (!/^(?:\+86)?1[3-9][0-9]{9}$/.test(nextPhone.trim())) {
+                setCaptcha(undefined)
+                setImageCode('')
+              }
               setFlowToken('')
               setCode('')
             }}
           />
         </div>
-        {!props.binding && captcha.isTurnstileEnabled && (
-          <Turnstile
-            key={captchaKey}
-            siteKey={captcha.turnstileSiteKey}
-            onVerify={captcha.setTurnstileToken}
-            onExpire={() => captcha.setTurnstileToken('')}
-          />
+        {showCaptcha && (
+          <div className='space-y-2'>
+            <Label htmlFor={captchaId}>{t('Image verification code')}</Label>
+            <div className='flex gap-2'>
+              <Input
+                id={captchaId}
+                autoComplete='off'
+                inputMode='numeric'
+                maxLength={5}
+                value={imageCode}
+                disabled={busy || !captcha}
+                onChange={(event) => setImageCode(event.target.value)}
+              />
+              <Button
+                type='button'
+                variant='outline'
+                aria-label={t('Refresh verification image')}
+                className='h-12 shrink-0 overflow-hidden p-0'
+                disabled={busy}
+                onClick={refreshCaptcha}
+              >
+                {captcha ? (
+                  <img
+                    src={`data:image/png;base64,${captcha.image}`}
+                    alt={t('Image verification code')}
+                    width={132}
+                    height={48}
+                  />
+                ) : (
+                  <span className='px-3'>{t('Refresh')}</span>
+                )}
+              </Button>
+            </div>
+          </div>
         )}
         <div className='space-y-2'>
           <Label htmlFor={codeId}>{t('Verification code')}</Label>
@@ -258,7 +329,13 @@ export function PhoneSMSForm(props: {
                   ? undefined
                   : 'h-auto self-stretch rounded-md'
               }
-              disabled={busy || !validPhone || cooldown > 0 || consentPending}
+              disabled={
+                busy ||
+                !validPhone ||
+                !captchaReady ||
+                cooldown > 0 ||
+                consentPending
+              }
               onClick={() => void send()}
             >
               {t('Send code')}

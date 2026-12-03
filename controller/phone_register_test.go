@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"bytes"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,8 +16,10 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -128,4 +132,81 @@ func TestPhoneRegistrationCreatesOneAccountPerPhone(t *testing.T) {
 	var count int64
 	require.NoError(t, model.DB.Model(&model.User{}).Count(&count).Error)
 	require.EqualValues(t, 2, count)
+}
+
+func TestPhoneSMSCaptchaGatesSending(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	oldRedisEnabled, oldRedis := common.RedisEnabled, common.RDB
+	common.RedisEnabled, common.RDB = true, client
+	t.Cleanup(func() {
+		common.RedisEnabled, common.RDB = oldRedisEnabled, oldRedis
+		_ = client.Close()
+	})
+	t.Setenv("EXAI_PHONE_LOGIN_ENABLED", "true")
+	t.Setenv("EXAI_PHONE_BINDING_KEY", "local-test-binding-key-32-bytes-long")
+	t.Setenv("ALIBABA_CLOUD_ACCESS_KEY_ID", "test")
+	t.Setenv("ALIBABA_CLOUD_ACCESS_KEY_SECRET", "test")
+
+	router := gin.New()
+	router.GET("/phone/captcha", GetPhoneSMSCaptcha)
+	paths := []string{"/register/phone/send", "/login/phone/send", "/self/phone/send"}
+	for _, path := range paths {
+		router.POST(path, RequirePhoneSMSCaptcha, func(c *gin.Context) {
+			c.Status(http.StatusAccepted)
+		})
+	}
+	challenge := httptest.NewRecorder()
+	router.ServeHTTP(challenge, httptest.NewRequest(http.MethodGet, "/phone/captcha", nil))
+	var result struct {
+		Success bool
+		Data    struct {
+			ID    string
+			Image []byte
+		}
+	}
+	require.NoError(t, common.Unmarshal(challenge.Body.Bytes(), &result))
+	require.True(t, result.Success)
+	require.NotEmpty(t, result.Data.ID)
+	_, err := png.Decode(bytes.NewReader(result.Data.Image))
+	require.NoError(t, err)
+
+	send := func(path, id, code string) int {
+		request := httptest.NewRequest(http.MethodPost, path, nil)
+		request.Header.Set("X-Phone-Captcha-Id", id)
+		request.Header.Set("X-Phone-Captcha-Code", code)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		return response.Code
+	}
+	seed := func() string {
+		id := uuid.NewString()
+		require.NoError(t, client.Set(t.Context(), "exai:phone-captcha:"+id, phoneCaptchaDigest(id, "02345"), phoneCaptchaTTL).Err())
+		return id
+	}
+	for _, path := range paths {
+		t.Run(path, func(t *testing.T) {
+			require.Equal(t, http.StatusOK, send(path, "", ""))
+			id := seed()
+			require.Equal(t, http.StatusOK, send(path, id, "54321"))
+			require.Equal(t, http.StatusOK, send(path, id, "02345"), "a failed attempt also consumes the image")
+			id = seed()
+			server.FastForward(phoneCaptchaTTL)
+			require.Equal(t, http.StatusOK, send(path, id, "02345"))
+		})
+	}
+
+	id := seed()
+	statuses := make(chan int, len(paths))
+	for _, path := range paths {
+		go func() { statuses <- send(path, id, "02345") }()
+	}
+	accepted := 0
+	for range paths {
+		if <-statuses == http.StatusAccepted {
+			accepted++
+		}
+	}
+	require.Equal(t, 1, accepted)
+	require.Equal(t, http.StatusOK, send(paths[0], id, "02345"))
 }

@@ -194,6 +194,10 @@ func CriticalRateLimit() func(c *gin.Context) {
 	return defNext
 }
 
+func PhoneSMSCaptchaRateLimit() gin.HandlerFunc {
+	return rateLimitFactory(20, 60, "phone-captcha")
+}
+
 func UserCriticalRateLimit(scope string) func(c *gin.Context) {
 	if !common.CriticalRateLimitEnable {
 		return defNext
