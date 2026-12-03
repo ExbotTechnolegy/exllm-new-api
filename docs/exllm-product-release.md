@@ -102,3 +102,22 @@ location ~ ^/(exai-wordmark-light|models/exai)[.]svg$ {
 ```
 
 Validate with `nginx -t` and reload before deploying. Check that `/models` and `/models/` redirect to `/pricing` with the query string intact. Check that the old SVG URL still serves the light wordmark.
+
+## Enable compression for app assets
+
+The product workflow updates the application image and static files. Apply the following through the host's Nginx configuration management. In the `http` context, add this map to pass the browser's compression preferences on app asset requests.
+
+```nginx
+map $uri $exai_upstream_accept_encoding {
+    default    "";
+    ~^/static/ $http_accept_encoding;
+}
+```
+
+In the EXAI server's existing application proxy location, replace its `Accept-Encoding` override. Keep the existing proxy settings and HTML substitutions.
+
+```nginx
+proxy_set_header Accept-Encoding $exai_upstream_accept_encoding;
+```
+
+The application negotiates gzip for JS and CSS. The default empty header keeps upstream HTML readable by Nginx's `sub_filter`. Run `nginx -t` before reloading. Fetch a current JS and CSS URL with `Accept-Encoding: gzip` and confirm `Content-Encoding: gzip` and `Vary: Accept-Encoding`. With `Accept-Encoding: identity`, confirm the same asset is served uncompressed. Check the sign-in HTML still contains its injected brand styles. To roll back, restore the original empty header and remove the map, then validate and reload.

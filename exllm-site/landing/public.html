@@ -1,4 +1,21 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/svg+xml" href="/logo.svg?v=exai-full"><title>EXAI · Token 服务平台</title>
+<script>
+{
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 8000)
+  const read = async (path) => {
+    const response = await fetch(path, { credentials: 'omit', signal: controller.signal })
+    if (!response.ok) throw new Error('HTTP ' + response.status)
+    const result = await response.json()
+    if (result.success !== true) throw new Error('Public API request failed')
+    return result
+  }
+  window.exaiHomePricing = Promise.allSettled([
+    read('/api/status').then((result) => result.data),
+    read('/api/pricing'),
+  ]).finally(() => window.clearTimeout(timeout))
+}
+</script>
 <style>
 :root{--ink:#191e23;--muted:#555f68;--line:#dfe3e5;--orange:#ff702a;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);background:#fff;font-family:Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
 *{box-sizing:border-box}body{margin:0}a,button{font:inherit;color:inherit}a{text-decoration:none}button,summary{cursor:pointer}a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #397a9b;outline-offset:3px}.shell{width:min(1240px,calc(100% - 80px));margin:auto}.mast{border-bottom:1px solid var(--line)}.mast>.shell{display:flex;align-items:center;gap:38px;height:70px}.brand svg{display:block;width:90px;height:auto}nav{display:flex;align-items:center;gap:25px;font-size:14px}nav a:hover,.under:hover,footer a:hover,details a:hover{color:#a34419}.console{margin-left:auto;font-size:14px;background:#22292e;color:white;border-radius:7px;padding:9px 16px}

@@ -44,6 +44,17 @@ import { withBasePricing } from './lib/plugin-pricing'
 import { formatPrice, formatRequestPrice } from './lib/price'
 import type { PriceType, PricingModel } from './types'
 
+declare global {
+  interface Window {
+    exaiHomePricing?: Promise<
+      [
+        PromiseSettledResult<Awaited<ReturnType<typeof getStatus>>>,
+        PromiseSettledResult<Awaited<ReturnType<typeof getPricing>>>,
+      ]
+    >
+  }
+}
+
 const priceColumns = [
   { name: 'Input', type: 'input', fields: ['inputPrice'] },
   { name: 'Output', type: 'output', fields: ['outputPrice'] },
@@ -177,10 +188,10 @@ export function HomeModelCatalog() {
         skipErrorHandler: true,
         skipBusinessError: true,
       }
-      const [status, pricing] = await Promise.allSettled([
-        getStatus(config),
-        getPricing(config),
-      ])
+      const preloaded = window.exaiHomePricing
+      delete window.exaiHomePricing
+      const [status, pricing] = await (preloaded ??
+        Promise.allSettled([getStatus(config), getPricing(config)]))
       if (status.status === 'rejected') throw status.reason
       const access = getModuleAccessFromStatus(status.value, 'pricing')
       if (!access.enabled || access.requireAuth) return null
