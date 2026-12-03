@@ -30,6 +30,7 @@ import { useStatus } from '@/hooks/use-status'
 import { api } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
 
 import { useAuthRedirect } from '../hooks/use-auth-redirect'
 import { getRegistrationLegalDocuments } from '../lib/registration-legal'
@@ -46,6 +47,8 @@ interface PhoneCaptcha {
   id: string
   image: string
 }
+
+const codeActionClass = 'h-12 w-[132px] max-w-[45%] shrink-0'
 
 export function PhoneSMSForm(props: {
   binding?: boolean
@@ -280,6 +283,7 @@ export function PhoneSMSForm(props: {
             <div className='flex gap-2'>
               <Input
                 id={captchaId}
+                className='h-12'
                 autoComplete='off'
                 inputMode='numeric'
                 maxLength={5}
@@ -291,7 +295,7 @@ export function PhoneSMSForm(props: {
                 type='button'
                 variant='outline'
                 aria-label={t('Refresh verification image')}
-                className='h-12 shrink-0 overflow-hidden p-0'
+                className={cn(codeActionClass, 'overflow-hidden p-0')}
                 disabled={busy}
                 onClick={refreshCaptcha}
               >
@@ -301,6 +305,7 @@ export function PhoneSMSForm(props: {
                     alt={t('Image verification code')}
                     width={132}
                     height={48}
+                    className='size-full object-contain'
                   />
                 ) : (
                   <span className='px-3'>{t('Refresh')}</span>
@@ -314,6 +319,7 @@ export function PhoneSMSForm(props: {
           <div className='flex gap-2'>
             <Input
               id={codeId}
+              className='h-12'
               autoComplete='one-time-code'
               inputMode='numeric'
               maxLength={6}
@@ -324,11 +330,7 @@ export function PhoneSMSForm(props: {
             <Button
               type='button'
               variant='outline'
-              className={
-                props.binding || props.registration
-                  ? undefined
-                  : 'h-auto self-stretch rounded-md'
-              }
+              className={cn(codeActionClass, 'rounded-md')}
               disabled={
                 busy ||
                 !validPhone ||

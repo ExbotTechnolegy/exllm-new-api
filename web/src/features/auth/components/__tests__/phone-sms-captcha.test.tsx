@@ -54,15 +54,19 @@ it('requires a fresh image answer before sending an SMS', async () => {
   })
   await screen.findByRole('img', { name: 'Image verification code' })
   expect(send).toBeDisabled()
+  const refresh = screen.getByRole('button', {
+    name: 'Refresh verification image',
+  })
+  for (const action of [send, refresh]) {
+    expect(action).toHaveClass('h-12', 'w-[132px]', 'max-w-[45%]')
+  }
   const answer = screen.getByRole('textbox', {
     name: 'Image verification code',
   })
   fireEvent.change(answer, { target: { value: '12345' } })
   expect(send).toBeEnabled()
 
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Refresh verification image' })
-  )
+  fireEvent.click(refresh)
   await screen.findByRole('img', { name: 'Image verification code' })
   expect(answer).toHaveValue('')
   expect(send).toBeDisabled()
