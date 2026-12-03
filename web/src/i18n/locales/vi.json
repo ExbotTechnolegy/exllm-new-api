@@ -1210,6 +1210,7 @@
     "Changelog": "Nhật ký thay đổi",
     "changelogVersion must be 1": "changelogVersion phải là 1",
     "Changes": "Thay đổi",
+    "Changes are relative to EXAI base prices.": "Mức thay đổi được tính theo giá cơ sở của EXAI.",
     "Changes are written to the settings draft on save.": "Các thay đổi sẽ được ghi vào bản nháp cài đặt khi lưu.",
     "Changes declared endpoint types and custom paths shown to users.": "Thay đổi loại điểm cuối và đường dẫn tùy chỉnh hiển thị cho người dùng.",
     "Changes save on drop. You can undo the last move.": "Thay đổi được lưu khi thả. Bạn có thể hoàn tác lần di chuyển gần nhất.",

@@ -20,6 +20,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Badge } from '@/components/ui/badge'
 import {
   Table,
   TableBody,
@@ -39,7 +40,11 @@ import { DEFAULT_TOKEN_UNIT, EXCLUDED_GROUPS, SORT_OPTIONS } from './constants'
 import { useBillingTime } from './hooks/use-billing-time'
 import { getDynamicPricingSummary } from './lib/dynamic-price'
 import { filterByGroup, sortModels } from './lib/filters'
-import { getDisplayGroupRatio, isTokenBasedModel } from './lib/model-helpers'
+import {
+  formatGroupPriceAdjustment,
+  getDisplayGroupRatio,
+  isTokenBasedModel,
+} from './lib/model-helpers'
 import { withBasePricing } from './lib/plugin-pricing'
 import { formatPrice, formatRequestPrice } from './lib/price'
 import type { PriceType, PricingModel } from './types'
@@ -95,6 +100,8 @@ function HomePriceRow(props: { model: PricingModel; group: string }) {
   ) {
     perCall = `${formatRequestPrice(model, false, 1, 1, props.group)} / ${t('Per-call')}`
   }
+  const fullRowCallPrice =
+    perCall && !dynamic?.entries.some((entry) => entry.unit === 'token')
   const showDetails = Boolean(
     dynamic &&
     (dynamic.isTaskUsage ||
@@ -130,7 +137,7 @@ function HomePriceRow(props: { model: PricingModel; group: string }) {
         <a className='home-model-id' href={link}>
           {model.model_name}
         </a>
-        {perCall && <small>{perCall}</small>}
+        {perCall && !fullRowCallPrice && <small>{perCall}</small>}
         {dynamic?.isTimePricing && <small>{t('Current period price')}</small>}
         {showDetails && (
           <a className='home-price-detail' href={link}>
@@ -138,39 +145,49 @@ function HomePriceRow(props: { model: PricingModel; group: string }) {
           </a>
         )}
       </TableHead>
-      {priceColumns.map((column) => {
-        const prices =
-          dynamic && !dynamic.isTaskUsage && !dynamic.isMixedBilling
-            ? dynamic.entries.filter(
-                (entry) =>
-                  entry.unit === 'token' &&
-                  column.fields.some((field) => field === entry.field)
-              )
-            : []
-        const price = staticPrice(column.type)
-        return (
-          <TableCell key={column.type} data-label={t(column.name)}>
-            {prices.map((entry) => (
-              <div className='home-price-value' key={entry.key}>
-                {column.type === 'create_cache' && (
-                  <small>{t(entry.shortLabel)}</small>
-                )}
-                {entry.formattedRange ?? entry.formatted}
-                <small> / {tokenUnit}</small>
-              </div>
-            ))}
-            {price && (
-              <div className='home-price-value'>
-                {price}
-                <small> / {tokenUnit}</small>
-              </div>
-            )}
-            {!prices.length && !price && (
-              <span className='home-price-empty'>—</span>
-            )}
-          </TableCell>
-        )
-      })}
+      {fullRowCallPrice ? (
+        <TableCell
+          className='home-price-per-call'
+          colSpan={priceColumns.length}
+          data-label={t('Per Request')}
+        >
+          <span className='home-price-value'>{perCall}</span>
+        </TableCell>
+      ) : (
+        priceColumns.map((column) => {
+          const prices =
+            dynamic && !dynamic.isTaskUsage && !dynamic.isMixedBilling
+              ? dynamic.entries.filter(
+                  (entry) =>
+                    entry.unit === 'token' &&
+                    column.fields.some((field) => field === entry.field)
+                )
+              : []
+          const price = staticPrice(column.type)
+          return (
+            <TableCell key={column.type} data-label={t(column.name)}>
+              {prices.map((entry) => (
+                <div className='home-price-value' key={entry.key}>
+                  {column.type === 'create_cache' && (
+                    <small>{t(entry.shortLabel)}</small>
+                  )}
+                  {entry.formattedRange ?? entry.formatted}
+                  <small> / {tokenUnit}</small>
+                </div>
+              ))}
+              {price && (
+                <div className='home-price-value'>
+                  {price}
+                  <small> / {tokenUnit}</small>
+                </div>
+              )}
+              {!prices.length && !price && (
+                <span className='home-price-empty'>—</span>
+              )}
+            </TableCell>
+          )
+        })
+      )}
     </TableRow>
   )
 }
@@ -240,19 +257,36 @@ export function HomeModelCatalog() {
   return (
     <>
       <fieldset className='home-price-groups'>
-        <legend>{t('Choose Group')}</legend>
+        <legend>
+          {t('Choose Group')}
+          <small>{t('Changes are relative to EXAI base prices.')}</small>
+        </legend>
         <div>
-          {groups.map(([key, name]) => (
-            <label key={key}>
-              <input
-                type='radio'
-                name='home-price-group'
-                checked={key === group}
-                onChange={() => setSelectedGroup(key)}
-              />
-              <span>{name || key}</span>
-            </label>
-          ))}
+          {groups.map(([key, name]) => {
+            const ratio = pricing.group_ratio[key]
+            const adjustment = formatGroupPriceAdjustment(ratio, t)
+            return (
+              <label key={key}>
+                <input
+                  type='radio'
+                  name='home-price-group'
+                  checked={key === group}
+                  onChange={() => setSelectedGroup(key)}
+                />
+                <span className='home-price-group-card'>
+                  <span className='home-price-group-name'>{name || key}</span>
+                  {adjustment && (
+                    <Badge
+                      className='home-price-adjustment'
+                      data-direction={ratio < 1 ? 'down' : 'up'}
+                    >
+                      {adjustment}
+                    </Badge>
+                  )}
+                </span>
+              </label>
+            )
+          })}
         </div>
       </fieldset>
       <div className='home-price-table'>

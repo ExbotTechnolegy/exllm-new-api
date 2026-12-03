@@ -1210,6 +1210,7 @@
     "Changelog": "Journal des modifications",
     "changelogVersion must be 1": "changelogVersion doit valoir 1",
     "Changes": "Modifications",
+    "Changes are relative to EXAI base prices.": "Les variations sont calculées par rapport aux tarifs de base d’EXAI.",
     "Changes are written to the settings draft on save.": "Les modifications sont écrites dans le brouillon des paramètres lors de l’enregistrement.",
     "Changes declared endpoint types and custom paths shown to users.": "Modifie les types de points de terminaison et les chemins personnalisés affichés aux utilisateurs.",
     "Changes save on drop. You can undo the last move.": "Les changements sont enregistrés au dépôt. Vous pouvez annuler le dernier déplacement.",
