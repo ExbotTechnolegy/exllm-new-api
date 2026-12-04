@@ -35,6 +35,9 @@ func modelPriceNotConfiguredError(c *gin.Context, modelName string, userId int) 
 
 // HandleGroupRatio checks for "auto_group" in the context and updates the group ratio and relayInfo.UsingGroup if present
 func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) hosttypes.GroupRatioInfo {
+	if charge := relaycommon.ImageStudioChargeFor(ctx); charge != nil && charge.Free {
+		return hosttypes.GroupRatioInfo{GroupSpecialRatio: -1}
+	}
 	groupRatioInfo := hosttypes.GroupRatioInfo{
 		GroupRatio:        1.0, // default ratio
 		GroupSpecialRatio: -1,

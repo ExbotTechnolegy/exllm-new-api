@@ -25,6 +25,7 @@ import {
   FlaskConical,
   Key,
   History,
+  ImageIcon,
   LayoutDashboard,
   ListTodo,
   MessageSquare,
@@ -65,6 +66,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Playground'),
             url: '/playground',
             icon: FlaskConical,
+          },
+          {
+            title: t('Image Studio'),
+            url: '/image-studio',
+            icon: ImageIcon,
           },
           {
             title: t('Chat'),

@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
@@ -46,6 +47,15 @@ func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) *types.N
 	if err != nil {
 		return types.NewError(err, types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest))
 	}
+	if charge := relaycommon.ImageStudioChargeFor(c); charge != nil {
+		if !priceData.UsePrice || info.TieredBillingSnapshot != nil || priceData.QuotaToPreConsume > charge.MaxQuota {
+			return types.NewErrorWithStatusCode(errors.New("image studio quote changed"),
+				types.ErrorCodeModelPriceError, http.StatusConflict, types.ErrOptionWithSkipRetry())
+		}
+		if charge.Free {
+			return nil
+		}
+	}
 	if priceData.FreeModel {
 		logger.LogInfo(c, common.LogText("model %s is free, skipping pre-consume", info.OriginModelName))
 		return nil
@@ -63,6 +73,8 @@ func RefundFailedRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, api
 	if info.Billing != nil {
 		info.Billing.Refund(c)
 	}
-	service.ChargeViolationFeeIfNeeded(c, info, apiErr)
+	if relaycommon.ImageStudioChargeFor(c) == nil {
+		service.ChargeViolationFeeIfNeeded(c, info, apiErr)
+	}
 	return apiErr
 }

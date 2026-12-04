@@ -106,7 +106,7 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 				return types.NewErrorWithStatusCode(fmt.Errorf("invalid image billing parameters: %w", err), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 			}
 			validateQuantity = true
-			if common.DebugEnabled {
+			if common.DebugEnabled && relaycommon.ImageStudioChargeFor(c) == nil {
 				if raw, readErr := storage.Bytes(); readErr == nil {
 					logger.LogDebug(c, "image request body: %s", raw)
 				}

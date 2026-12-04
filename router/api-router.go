@@ -36,6 +36,10 @@ func SetApiRouter(router *gin.Engine) {
 		//apiRouter.GET("/midjourney", controller.GetMidjourney)
 		apiRouter.GET("/home_page_content", controller.GetHomePageContent)
 		apiRouter.GET("/pricing", middleware.DisableCache(), middleware.HeaderNavModuleAuth("pricing"), controller.GetPricing)
+		imageStudio := apiRouter.Group("/image-studio", middleware.UserAuth(), middleware.DisableCache())
+		imageStudio.GET("", controller.GetImageStudio)
+		imageStudio.POST("/generate", middleware.SystemPerformanceCheck(), controller.PrepareImageStudio,
+			middleware.ModelRequestRateLimit(), middleware.Distribute(), controller.RelayImageStudio)
 		perfMetricsRoute := apiRouter.Group("/perf-metrics")
 		perfMetricsRoute.Use(middleware.DisableCache(), middleware.HeaderNavModulePublicOrUserAuth("pricing"))
 		{

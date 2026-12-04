@@ -1,0 +1,282 @@
+package router
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+)
+
+func TestImageStudioSharesDailyAttempts(t *testing.T) {
+	for _, engine := range []struct {
+		name, env string
+		open      func(string) gorm.Dialector
+	}{
+		{"sqlite", "", sqlite.Open},
+		{"postgres", "EXAI_STUDIO_TEST_POSTGRES_DSN", postgres.Open},
+		{"mysql", "EXAI_STUDIO_TEST_MYSQL_DSN", mysql.Open},
+	} {
+		t.Run(engine.name, func(t *testing.T) {
+			dsn := ":memory:"
+			if engine.env != "" {
+				dsn = os.Getenv(engine.env)
+				if dsn == "" {
+					t.Skip("isolated database is not configured")
+				}
+			}
+			db, err := gorm.Open(engine.open(dsn), &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = sqlDB.Close() })
+			if engine.name == "sqlite" {
+				sqlDB.SetMaxOpenConns(1)
+			}
+			previousDB := model.DB
+			model.DB = db
+			t.Cleanup(func() { model.DB = previousDB })
+			require.NoError(t, db.AutoMigrate(&model.User{}, &model.ImageStudioAttempt{}))
+			require.NoError(t, db.AutoMigrate(&model.ImageStudioAttempt{}))
+			user := model.User{Username: "studio_" + uuid.NewString()[:8], AffCode: uuid.NewString()[:8]}
+			require.NoError(t, db.Create(&user).Error)
+			verifyImageStudioAttempts(t, user.Id)
+		})
+	}
+}
+
+func verifyImageStudioAttempts(t *testing.T, userID int) {
+	t.Helper()
+	ctx := context.Background()
+	start := time.Date(2026, 12, 4, 15, 59, 0, 0, time.UTC)
+	var reserved atomic.Int32
+	var group sync.WaitGroup
+	attempts := make([]model.ImageStudioAttempt, 9)
+	for i := range attempts {
+		attempts[i] = model.ImageStudioAttempt{UserID: userID, ID: uuid.NewString(), Start: start, Free: true}
+		group.Go(func() {
+			reservation, err := attempts[i].Reserve(ctx)
+			if err != nil {
+				t.Errorf("reserve: %v", err)
+				return
+			}
+			if reservation == model.ImageStudioReserved {
+				reserved.Add(1)
+			}
+		})
+	}
+	group.Wait()
+	require.EqualValues(t, 5, reserved.Load())
+	remaining, err := model.ImageStudioRemaining(ctx, userID, start)
+	require.NoError(t, err)
+	require.Zero(t, remaining)
+	for _, attempt := range attempts {
+		_, err = attempt.Finish(ctx, false, start)
+		require.NoError(t, err)
+	}
+	remaining, err = model.ImageStudioRemaining(ctx, userID, start)
+	require.NoError(t, err)
+	require.Equal(t, 5, remaining)
+
+	attempt := model.ImageStudioAttempt{UserID: userID, ID: uuid.NewString(), Start: start, Free: true}
+	reservation, err := attempt.Reserve(ctx)
+	require.NoError(t, err)
+	require.Equal(t, model.ImageStudioReserved, reservation)
+	nextDay := start.Add(65 * time.Second)
+	duplicate := model.ImageStudioAttempt{UserID: userID, ID: attempt.ID, Start: nextDay, Free: true}
+	reservation, err = duplicate.Reserve(ctx)
+	require.NoError(t, err)
+	require.Equal(t, model.ImageStudioDuplicate, reservation)
+	finished, err := attempt.Finish(ctx, true, nextDay)
+	require.NoError(t, err)
+	require.True(t, finished)
+	remaining, err = model.ImageStudioRemaining(ctx, userID, nextDay)
+	require.NoError(t, err)
+	require.Equal(t, 5, remaining)
+	remaining, err = model.ImageStudioRemaining(ctx, userID, start)
+	require.NoError(t, err)
+	require.Equal(t, 4, remaining)
+
+	timeout := model.ImageStudioAttempt{UserID: userID, ID: uuid.NewString(), Start: nextDay, Free: true}
+	reservation, err = timeout.Reserve(ctx)
+	require.NoError(t, err)
+	require.Equal(t, model.ImageStudioReserved, reservation)
+	remaining, err = model.ImageStudioRemaining(ctx, userID, nextDay.Add(3*time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, 5, remaining)
+	finished, err = timeout.Finish(ctx, true, nextDay.Add(3*time.Minute))
+	require.NoError(t, err)
+	require.False(t, finished)
+}
+
+func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.UserSession{}, &model.Channel{}, &model.Model{}, &model.Vendor{}, &model.Log{}, &model.UserSubscription{}, &model.ImageStudioAttempt{}))
+	baseGroups, baseRatios, basePrices := setting.UserUsableGroups2JSONString(), ratio_setting.GroupRatio2JSONString(), ratio_setting.ModelPrice2JSONString()
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"chatgpt-image":"ChatGPT Image","gemini-image":"Gemini"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"chatgpt-image":0.2,"gemini-image":0.2}`))
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-image-2":0.7,"gemini-3.1-flash-lite-image":1.54}`))
+	t.Cleanup(func() {
+		_ = setting.UpdateUserUsableGroupsByJSONString(baseGroups)
+		_ = ratio_setting.UpdateGroupRatioByJSONString(baseRatios)
+		_ = ratio_setting.UpdateModelPriceByJSONString(basePrices)
+		model.InvalidatePricingCache()
+	})
+	service.InitHttpClient()
+	image := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	image.Set(0, 0, color.White)
+	var pngBytes bytes.Buffer
+	require.NoError(t, png.Encode(&pngBytes, image))
+	encoded := base64.StdEncoding.EncodeToString(pngBytes.Bytes())
+	var openaiCalls, geminiCalls atomic.Int32
+	var invalidImage atomic.Bool
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/images/generations":
+			openaiCalls.Add(1)
+			var body struct {
+				Model string
+				N     int
+			}
+			if err := common.DecodeJson(r.Body, &body); err != nil || body.N != 1 || body.Model != "gpt-image-2" || r.Header.Get("Authorization") != "Bearer mock-openai" {
+				t.Errorf("incorrect OpenAI image request")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if invalidImage.Load() {
+				_, _ = w.Write([]byte(`{"data":[{"b64_json":"YWJj"}]}`))
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"data":[{"b64_json":%q}]}`, encoded)
+		case "/v1beta/models/gemini-3.1-flash-lite-image:generateContent":
+			geminiCalls.Add(1)
+			var body struct {
+				GenerationConfig struct {
+					CandidateCount     int
+					ResponseModalities []string
+				}
+			}
+			if err := common.DecodeJson(r.Body, &body); err != nil ||
+				body.GenerationConfig.CandidateCount != 1 || len(body.GenerationConfig.ResponseModalities) != 1 ||
+				body.GenerationConfig.ResponseModalities[0] != "IMAGE" || r.Header.Get("x-goog-api-key") != "mock-gemini" {
+				t.Errorf("incorrect Gemini image request")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":%q}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":16,"totalTokenCount":21}}`, encoded)
+		default:
+			t.Errorf("unexpected upstream route: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	for _, channel := range []model.Channel{
+		{Type: constant.ChannelTypeOpenAI, Name: "mock-openai", Key: "mock-openai", BaseURL: &upstream.URL, Models: "gpt-image-2", Group: "chatgpt-image", Status: common.ChannelStatusEnabled},
+		{Type: constant.ChannelTypeGemini, Name: "mock-gemini", Key: "mock-gemini", BaseURL: &upstream.URL, Models: "gemini-3.1-flash-lite-image", Group: "gemini-image", Status: common.ChannelStatusEnabled},
+	} {
+		require.NoError(t, channel.Insert())
+	}
+	model.InvalidatePricingCache()
+	user := model.User{Username: "studio-test", Group: "default", Status: common.UserStatusEnabled, AuthVersion: 1, Quota: 1_000_000}
+	require.NoError(t, model.DB.Create(&user).Error)
+	session, err := service.CreateLoginSession(user.Id, "password", "", "")
+	require.NoError(t, err)
+	engine := gin.New()
+	SetApiRouter(engine)
+	post := func(availableToken string, id string, gemini bool, mode string, quote int) *httptest.ResponseRecorder {
+		t.Helper()
+		modelName, modelGroup := "gpt-image-2", "chatgpt-image"
+		if gemini {
+			modelName, modelGroup = "gemini-3.1-flash-lite-image", "gemini-image"
+		}
+		body, err := common.Marshal(gin.H{"request_id": id, "prompt": "mock picture", "model": modelName, "group": modelGroup, "mode": mode, "confirmed_quota": quote})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/api/image-studio/generate", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if availableToken != "" {
+			req.Header.Set("Authorization", "Bearer "+availableToken)
+		}
+		result := httptest.NewRecorder()
+		engine.ServeHTTP(result, req)
+		return result
+	}
+	remaining := func() int {
+		req := httptest.NewRequest(http.MethodGet, "/api/image-studio", nil)
+		req.Header.Set("Authorization", "Bearer "+session.AccessToken)
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var result struct {
+			Data struct {
+				Remaining int
+				Models    []json.RawMessage
+			}
+		}
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &result))
+		require.Len(t, result.Data.Models, 2)
+		return result.Data.Remaining
+	}
+	expectImage := func(result *httptest.ResponseRecorder) {
+		t.Helper()
+		require.Equal(t, http.StatusOK, result.Code, result.Body.String())
+		require.Equal(t, "image/png", result.Header().Get("Content-Type"))
+		require.Contains(t, result.Header().Get("Cache-Control"), "no-store")
+		require.Equal(t, pngBytes.Bytes(), result.Body.Bytes())
+	}
+	require.Equal(t, 5, remaining())
+	require.Equal(t, http.StatusUnauthorized, post("", uuid.NewString(), false, "free", 0).Code)
+	require.Equal(t, http.StatusConflict, post(session.AccessToken, uuid.NewString(), false, "paid", 0).Code)
+	require.Zero(t, openaiCalls.Load())
+	invalidImage.Store(true)
+	require.Equal(t, http.StatusBadGateway, post(session.AccessToken, uuid.NewString(), false, "free", 0).Code)
+	require.Equal(t, 5, remaining())
+	invalidImage.Store(false)
+
+	id := uuid.NewString()
+	expectImage(post(session.AccessToken, id, false, "free", 0))
+	require.Equal(t, http.StatusConflict, post(session.AccessToken, id, false, "free", 0).Code)
+	for range 4 {
+		expectImage(post(session.AccessToken, uuid.NewString(), true, "free", 0))
+	}
+	require.Zero(t, remaining())
+	require.Equal(t, http.StatusConflict, post(session.AccessToken, uuid.NewString(), false, "free", 0).Code)
+	quota, err := model.GetUserQuota(user.Id, true)
+	require.NoError(t, err)
+	require.Equal(t, user.Quota, quota)
+
+	again := uuid.NewString()
+	expectImage(post(session.AccessToken, again, false, "paid", 70_000))
+	require.Equal(t, http.StatusConflict, post(session.AccessToken, again, false, "paid", 70_000).Code)
+	quota, err = model.GetUserQuota(user.Id, true)
+	require.NoError(t, err)
+	require.Equal(t, user.Quota-70_000, quota)
+	require.EqualValues(t, 3, openaiCalls.Load())
+	require.EqualValues(t, 4, geminiCalls.Load())
+}
