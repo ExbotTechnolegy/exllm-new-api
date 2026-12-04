@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Generate for free": "無料で生成",
+    "Generate · Est. {{price}}": "生成 · 見積 {{price}}",
+    "No charge": "無料",
+    "This model uses paid generation. Free credits apply to trial models.": "このモデルは有料です。無料枠はお試し対象モデルで使えます。",
+    "Generating a new image…": "新しい画像を生成中…",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

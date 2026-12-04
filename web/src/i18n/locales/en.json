@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Generate for free": "Generate for free",
+    "Generate · Est. {{price}}": "Generate · Est. {{price}}",
+    "No charge": "No charge",
+    "This model uses paid generation. Free credits apply to trial models.": "This model uses paid generation. Free credits apply to trial models.",
+    "Generating a new image…": "Generating a new image…",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

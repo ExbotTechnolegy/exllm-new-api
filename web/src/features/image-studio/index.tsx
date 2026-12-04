@@ -77,7 +77,8 @@ export function ImageStudio() {
   const userId = useAuthStore((state) => state.auth.user?.id)
   const [selected, setSelected] = useState('')
   const [prompt, setPrompt] = useState('')
-  const [inFlight, setInFlight] = useState(false)
+  const [activeRequest, setActiveRequest] = useState<Generation>()
+  const inFlight = Boolean(activeRequest)
   const running = useRef(false)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState<Generation>()
@@ -114,20 +115,33 @@ export function ImageStudio() {
       digitsLarge: 4,
       abbreviate: false,
     })
-  const retryMatches =
+  const retryRequest =
     retry &&
     model &&
     retry.model === model.model &&
     retry.group === model.group &&
     retry.prompt === prompt.trim()
+      ? retry
+      : undefined
+  const displayedRequest = activeRequest ?? retryRequest
+  const displayedFree = displayedRequest
+    ? displayedRequest.mode === 'free'
+    : free
+  const estimatedPrice = quote(
+    displayedRequest?.confirmed_quota ?? model?.quota ?? 0
+  )
   let submitLabel = t('Generate image')
   if (inFlight) submitLabel = t('Generating…')
-  else if (retryMatches) submitLabel = t('Retry')
+  else if (retryRequest) submitLabel = t('Retry')
+  else if (free) submitLabel = t('Generate for free')
+  else if (model) {
+    submitLabel = t('Generate · Est. {{price}}', { price: estimatedPrice })
+  }
 
   async function generate(request: Generation) {
     if (running.current) return
     running.current = true
-    setInFlight(true)
+    setActiveRequest(request)
     setError('')
     try {
       const response = await api.post<Blob>(
@@ -171,7 +185,7 @@ export function ImageStudio() {
         setRetry(request)
       }
     } finally {
-      setInFlight(false)
+      setActiveRequest(undefined)
       running.current = false
       void options.refetch()
     }
@@ -179,8 +193,8 @@ export function ImageStudio() {
 
   function submit() {
     if (!model || !prompt.trim() || running.current || confirmed) return
-    if (retryMatches) {
-      void generate(retry)
+    if (retryRequest) {
+      void generate(retryRequest)
       return
     }
     const request: Generation = {
@@ -284,7 +298,7 @@ export function ImageStudio() {
                     <div className='flex justify-between gap-2'>
                       <dt>{t('Estimated price')}</dt>
                       <dd className='font-semibold'>
-                        {free ? t('Free') : quote(model.quota)}
+                        {displayedFree ? t('No charge') : estimatedPrice}
                       </dd>
                     </div>
                     <div className='text-muted-foreground flex justify-between gap-2'>
@@ -292,6 +306,13 @@ export function ImageStudio() {
                       <dd>{quote(studio.balance)}</dd>
                     </div>
                   </dl>
+                )}
+                {studio && studio.remaining > 0 && model && !model.free && (
+                  <p className='text-muted-foreground -mt-2 text-sm'>
+                    {t(
+                      'This model uses paid generation. Free credits apply to trial models.'
+                    )}
+                  </p>
                 )}
                 {error && (
                   <p role='alert' className='text-destructive text-sm'>
@@ -334,7 +355,19 @@ export function ImageStudio() {
                 )}
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className='space-y-3'>
+              {preview && inFlight && (
+                <div
+                  role='status'
+                  className='bg-primary/5 text-primary flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium'
+                >
+                  <Loader2
+                    className='size-4 shrink-0 motion-safe:animate-spin'
+                    aria-hidden
+                  />
+                  {t('Generating a new image…')}
+                </div>
+              )}
               <div className='bg-muted/40 relative grid min-h-64 place-items-center overflow-hidden rounded-lg border border-dashed p-3 sm:min-h-96'>
                 {preview ? (
                   <img
