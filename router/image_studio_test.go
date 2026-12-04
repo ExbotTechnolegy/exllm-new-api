@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -141,7 +140,7 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 	baseGroups, baseRatios, basePrices := setting.UserUsableGroups2JSONString(), ratio_setting.GroupRatio2JSONString(), ratio_setting.ModelPrice2JSONString()
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"chatgpt-image":"ChatGPT Image","gemini-image":"Gemini"}`))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"chatgpt-image":0.2,"gemini-image":0.2}`))
-	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-image-2":0.7,"gemini-3.1-flash-lite-image":1.54}`))
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-image-2":0.7,"gemini-3.1-flash-lite-image":1.54,"gemini-3.1-flash-image":1.75,"gemini-3-pro-image":2.45,"gemini-nano-banana-2.1":3}`))
 	t.Cleanup(func() {
 		_ = setting.UpdateUserUsableGroupsByJSONString(baseGroups)
 		_ = ratio_setting.UpdateGroupRatioByJSONString(baseRatios)
@@ -175,7 +174,7 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 				return
 			}
 			_, _ = fmt.Fprintf(w, `{"data":[{"b64_json":%q}]}`, encoded)
-		case "/v1beta/models/gemini-3.1-flash-lite-image:generateContent":
+		case "/v1beta/models/gemini-3.1-flash-image:generateContent":
 			geminiCalls.Add(1)
 			var body struct {
 				GenerationConfig struct {
@@ -199,7 +198,7 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 	defer upstream.Close()
 	for _, channel := range []model.Channel{
 		{Type: constant.ChannelTypeOpenAI, Name: "mock-openai", Key: "mock-openai", BaseURL: &upstream.URL, Models: "gpt-image-2", Group: "chatgpt-image", Status: common.ChannelStatusEnabled},
-		{Type: constant.ChannelTypeGemini, Name: "mock-gemini", Key: "mock-gemini", BaseURL: &upstream.URL, Models: "gemini-3.1-flash-lite-image", Group: "gemini-image", Status: common.ChannelStatusEnabled},
+		{Type: constant.ChannelTypeGemini, Name: "mock-gemini", Key: "mock-gemini", BaseURL: &upstream.URL, Models: "gemini-3.1-flash-lite-image,gemini-3.1-flash-image,gemini-3-pro-image,gemini-nano-banana-2.1", Group: "gemini-image", Status: common.ChannelStatusEnabled},
 	} {
 		require.NoError(t, channel.Insert())
 	}
@@ -214,7 +213,7 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 		t.Helper()
 		modelName, modelGroup := "gpt-image-2", "chatgpt-image"
 		if gemini {
-			modelName, modelGroup = "gemini-3.1-flash-lite-image", "gemini-image"
+			modelName, modelGroup = "gemini-3.1-flash-image", "gemini-image"
 		}
 		body, err := common.Marshal(gin.H{"request_id": id, "prompt": "mock picture", "model": modelName, "group": modelGroup, "mode": mode, "confirmed_quota": quote})
 		require.NoError(t, err)
@@ -236,11 +235,21 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 		var result struct {
 			Data struct {
 				Remaining int
-				Models    []json.RawMessage
+				Models    []struct {
+					Model string
+					Free  bool
+				}
 			}
 		}
 		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &result))
-		require.Len(t, result.Data.Models, 2)
+		flags := make(map[string]bool, len(result.Data.Models))
+		for _, option := range result.Data.Models {
+			flags[option.Model] = option.Free
+		}
+		require.Equal(t, map[string]bool{
+			"gpt-image-2": true, "gemini-3.1-flash-image": true,
+			"gemini-3-pro-image": false, "gemini-nano-banana-2.1": false,
+		}, flags)
 		return result.Data.Remaining
 	}
 	expectImage := func(result *httptest.ResponseRecorder) {

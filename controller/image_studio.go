@@ -36,14 +36,14 @@ const (
 )
 
 var imageStudioModels = map[string][]string{
-	"gpt-image-2":                 {"chatgpt-image", "chatgpt-image-adobe"},
-	"gpt-image-2.5-flare":         {"chatgpt-image", "chatgpt-image-adobe"},
-	"gpt-image-2.5-sunburst":      {"chatgpt-image", "chatgpt-image-adobe"},
-	"gpt-image-2.6-flare":         {"chatgpt-image"},
-	"gpt-image-2.6-sunburst":      {"chatgpt-image"},
-	"gemini-3.1-flash-lite-image": {"gemini-image"},
-	"gemini-3.1-flash-image":      {"gemini-image"},
-	"gemini-3-pro-image":          {"gemini-image"},
+	"gpt-image-2":            {"chatgpt-image", "chatgpt-image-adobe"},
+	"gpt-image-2.5-flare":    {"chatgpt-image", "chatgpt-image-adobe"},
+	"gpt-image-2.5-sunburst": {"chatgpt-image", "chatgpt-image-adobe"},
+	"gpt-image-2.6-flare":    {"chatgpt-image"},
+	"gpt-image-2.6-sunburst": {"chatgpt-image"},
+	"gemini-3.1-flash-image": {"gemini-image"},
+	"gemini-3-pro-image":     {"gemini-image"},
+	"gemini-nano-banana-2.1": {"gemini-image"},
 }
 
 type imageStudioOption struct {
@@ -76,7 +76,7 @@ func imageStudioOptions(userGroup string) []imageStudioOption {
 				continue
 			}
 			free := (price.ModelName == "gpt-image-2" && group == "chatgpt-image") ||
-				(price.ModelName == "gemini-3.1-flash-lite-image" && group == "gemini-image")
+				(price.ModelName == "gemini-3.1-flash-image" && group == "gemini-image")
 			options = append(options, imageStudioOption{price.ModelName, group, label, quota, free})
 		}
 	}
