@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
@@ -413,6 +414,9 @@ func (legacyPhoneClaim) TableName() string { return "external_identity_claims" }
 func TestAdminUserPhoneVisibilityAndMigration(t *testing.T) {
 	t.Setenv("EXAI_PHONE_BINDING_KEY", "local-test-binding-key-32-bytes-long")
 	require.NoError(t, i18n.Init())
+	previousRedisEnabled := common.RedisEnabled
+	common.RedisEnabled = false
+	t.Cleanup(func() { common.RedisEnabled = previousRedisEnabled })
 	phone, subject, err := service.PhoneSubject("13800001234")
 	require.NoError(t, err)
 	for _, engine := range []struct {
@@ -441,17 +445,25 @@ func TestAdminUserPhoneVisibilityAndMigration(t *testing.T) {
 			previousDB := model.DB
 			model.DB = db
 			t.Cleanup(func() { model.DB = previousDB })
-			require.NoError(t, db.AutoMigrate(&model.User{}, &model.ExternalIdentityClaim{}))
+			require.NoError(t, db.AutoMigrate(&model.User{}, &model.ExternalIdentityClaim{}, &model.UserSession{}))
 			require.NoError(t, db.AutoMigrate(&model.ExternalIdentityClaim{}))
 			require.True(t, db.Migrator().HasColumn(&model.ExternalIdentityClaim{}, "phone_ciphertext"))
 
 			// Recreate only our fixture table with the previous release's schema.
 			require.NoError(t, db.Migrator().DropTable(&model.ExternalIdentityClaim{}))
 			require.NoError(t, db.AutoMigrate(&legacyPhoneClaim{}))
-			user := model.User{Username: "user_test12345678901", Role: common.RoleCommonUser, AffCode: "test1"}
+			user := model.User{
+				Username: "user_test12345678901", Role: common.RoleCommonUser,
+				Status: common.UserStatusEnabled, AuthVersion: 1, AffCode: "test1",
+			}
 			unbound := model.User{Username: "user_unbound", Role: common.RoleCommonUser, AffCode: "test2"}
+			admin := model.User{
+				Username: "admin_test", Role: common.RoleAdminUser,
+				Status: common.UserStatusEnabled, AuthVersion: 1, AffCode: "test3",
+			}
 			require.NoError(t, db.Create(&user).Error)
 			require.NoError(t, db.Create(&unbound).Error)
+			require.NoError(t, db.Create(&admin).Error)
 			legacy := legacyPhoneClaim{Provider: service.PhoneBindingProvider, Subject: subject, UserId: user.Id}
 			require.NoError(t, db.Create(&legacy).Error)
 			require.NoError(t, db.AutoMigrate(&model.ExternalIdentityClaim{}))
@@ -459,20 +471,38 @@ func TestAdminUserPhoneVisibilityAndMigration(t *testing.T) {
 			require.True(t, db.Migrator().HasIndex(&model.ExternalIdentityClaim{}, "idx_external_identity_subject"))
 			require.True(t, db.Migrator().HasIndex(&model.ExternalIdentityClaim{}, "idx_external_identity_user"))
 
-			read := func(handler gin.HandlerFunc, path string, id, role int) string {
+			adminSession, err := service.CreateLoginSession(admin.Id, "password", "", "")
+			require.NoError(t, err)
+			userSession, err := service.CreateLoginSession(user.Id, "phone", "", "")
+			require.NoError(t, err)
+			router := gin.New()
+			adminRoutes := router.Group("/api/user", middleware.AdminAuth(), middleware.DisableCache())
+			adminRoutes.GET("/", GetAllUsers)
+			adminRoutes.GET("/search", SearchUsers)
+			adminRoutes.GET("/:id", GetUser)
+
+			read := func(path string, session *service.AuthBundle, status int) string {
 				response := httptest.NewRecorder()
-				c, _ := gin.CreateTestContext(response)
-				c.Request = httptest.NewRequest(http.MethodGet, path, nil)
-				c.Params = gin.Params{{Key: "id", Value: fmt.Sprint(id)}}
-				c.Set("role", role)
-				handler(c)
-				require.Equal(t, http.StatusOK, response.Code)
+				request := httptest.NewRequest(http.MethodGet, path, nil)
+				request.Header.Set("Authorization", "Bearer "+session.AccessToken)
+				router.ServeHTTP(response, request)
+				require.Equal(t, status, response.Code)
+				if status == http.StatusOK {
+					require.Contains(t, response.Header().Get("Cache-Control"), "no-store")
+				}
 				return response.Body.String()
 			}
-			detail := read(GetUser, "/api/user/1", user.Id, common.RoleAdminUser)
-			require.Contains(t, detail, `"phone_bound":true`)
-			require.NotContains(t, detail, `"phone_number":`)
-			unboundDetail := read(GetUser, "/api/user/2", unbound.Id, common.RoleAdminUser)
+			paths := []string{
+				"/api/user/?p=1&page_size=1&sort_by=id&sort_order=asc",
+				"/api/user/search?keyword=user_test",
+				fmt.Sprintf("/api/user/%d", user.Id),
+			}
+			for _, path := range paths {
+				legacyResult := read(path, adminSession, http.StatusOK)
+				require.Contains(t, legacyResult, `"phone_bound":true`)
+				require.NotContains(t, legacyResult, `"phone_number":`)
+			}
+			unboundDetail := read(fmt.Sprintf("/api/user/%d", unbound.Id), adminSession, http.StatusOK)
 			require.Contains(t, unboundDetail, `"phone_bound":false`)
 
 			require.ErrorIs(t, service.StoreVerifiedPhoneContact(db, user.Id, subject, "13800009999"), service.ErrPhoneSMSInvalid)
@@ -481,20 +511,14 @@ func TestAdminUserPhoneVisibilityAndMigration(t *testing.T) {
 			require.NoError(t, db.First(&claim, legacy.Id).Error)
 			require.NotEmpty(t, claim.PhoneCiphertext)
 			require.NotContains(t, claim.PhoneCiphertext, phone)
-			for _, route := range []struct {
-				handler gin.HandlerFunc
-				path    string
-			}{{GetAllUsers, "/api/user/"}, {SearchUsers, "/api/user/search?keyword=user_test"}} {
-				result := read(route.handler, route.path, 0, common.RoleAdminUser)
+			for _, path := range paths {
+				result := read(path, adminSession, http.StatusOK)
 				require.Contains(t, result, user.Username)
-				require.Contains(t, result, `"phone_number":"138****1234"`)
-				require.NotContains(t, result, phone)
+				require.Contains(t, result, `"phone_number":"`+phone+`"`)
+				require.NotContains(t, result, claim.PhoneCiphertext)
+				restricted := read(path, userSession, http.StatusForbidden)
+				require.NotContains(t, restricted, `"phone_number":`)
 			}
-			detail = read(GetUser, "/api/user/1", user.Id, common.RoleAdminUser)
-			require.Contains(t, detail, `"phone_number":"`+phone+`"`)
-			require.NotContains(t, detail, claim.PhoneCiphertext)
-			restricted := read(GetUser, "/api/user/1", user.Id, common.RoleCommonUser)
-			require.NotContains(t, restricted, phone)
 		})
 	}
 }

@@ -14,8 +14,8 @@ type adminUserWithPhone struct {
 }
 
 // adminUsersWithPhones is used only by the administrator list, search and
-// detail endpoints. Full contact details are returned only for a detail view.
-func adminUsersWithPhones(c *gin.Context, users []*model.User, full bool) ([]adminUserWithPhone, error) {
+// detail endpoints to return verified phone numbers visible to the caller.
+func adminUsersWithPhones(c *gin.Context, users []*model.User) ([]adminUserWithPhone, error) {
 	items := make([]adminUserWithPhone, len(users))
 	byID := make(map[int]*adminUserWithPhone, len(users))
 	ids := make([]int, 0, len(users))
@@ -39,11 +39,7 @@ func adminUsersWithPhones(c *gin.Context, users []*model.User, full bool) ([]adm
 	for _, claim := range claims {
 		item := byID[claim.UserId]
 		*item.PhoneBound = true
-		phone := service.OpenPhoneContact(claim)
-		if phone != "" && !full {
-			phone = phone[:3] + "****" + phone[7:]
-		}
-		item.PhoneNumber = phone
+		item.PhoneNumber = service.OpenPhoneContact(claim)
 	}
 	return items, nil
 }

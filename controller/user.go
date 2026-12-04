@@ -365,7 +365,7 @@ func GetAllUsers(c *gin.Context) {
 		return
 	}
 
-	items, err := adminUsersWithPhones(c, users, false)
+	items, err := adminUsersWithPhones(c, users)
 	if err != nil {
 		common.ApiErrorT(c, "Database error, please contact the administrator")
 		return
@@ -400,7 +400,7 @@ func SearchUsers(c *gin.Context) {
 		return
 	}
 
-	items, err := adminUsersWithPhones(c, users, false)
+	items, err := adminUsersWithPhones(c, users)
 	if err != nil {
 		common.ApiErrorT(c, "Database error, please contact the administrator")
 		return
@@ -432,7 +432,7 @@ func GetUser(c *gin.Context) {
 		return
 	}
 	user.AdminPermissions = authz.Capabilities(user.Id, user.Role)
-	items, err := adminUsersWithPhones(c, []*model.User{user}, true)
+	items, err := adminUsersWithPhones(c, []*model.User{user})
 	if err != nil {
 		common.ApiErrorT(c, "Database error, please contact the administrator")
 		return
