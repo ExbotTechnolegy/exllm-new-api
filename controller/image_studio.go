@@ -9,7 +9,10 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"slices"
 	"strings"
@@ -32,6 +35,8 @@ import (
 const (
 	imageStudioTimeout     = 2 * time.Minute
 	imageStudioMaxImage    = 16 << 20
+	imageStudioMaxBase64   = (imageStudioMaxImage + 2) / 3 * 4
+	imageStudioMaxRequest  = imageStudioMaxBase64 + (128 << 10)
 	imageStudioMaxResponse = 24 << 20
 )
 
@@ -121,25 +126,77 @@ func GetImageStudio(c *gin.Context) {
 }
 
 type imageStudioRequest struct {
-	ID     string `json:"request_id"`
-	Model  string `json:"model"`
-	Group  string `json:"group"`
-	Prompt string `json:"prompt"`
-	Mode   string `json:"mode"`
-	Quote  int    `json:"confirmed_quota"`
+	ID        string                `json:"request_id"`
+	Model     string                `json:"model"`
+	Group     string                `json:"group"`
+	Prompt    string                `json:"prompt"`
+	Mode      string                `json:"mode"`
+	Quote     int                   `json:"confirmed_quota"`
+	Reference *imageStudioReference `json:"reference_image"`
 }
 
-func (r imageStudioRequest) relayPayload() (string, []byte, error) {
+type imageStudioReference struct {
+	MIMEType string `json:"mime_type"`
+	Data     string `json:"data"`
+}
+
+func (r imageStudioRequest) relayPayload() (path, contentType string, body []byte, err error) {
+	var reference []byte
+	if r.Reference != nil {
+		if len(r.Reference.Data) > imageStudioMaxBase64 || strings.ContainsAny(r.Reference.Data, "\r\n") {
+			return "", "", nil, errors.New("invalid reference image encoding")
+		}
+		reference, err = base64.StdEncoding.DecodeString(r.Reference.Data)
+		if err != nil {
+			return "", "", nil, err
+		}
+		referenceMIME, err := validateStudioImage(reference)
+		if err != nil || referenceMIME != r.Reference.MIMEType {
+			return "", "", nil, errors.New("invalid reference image")
+		}
+	}
 	if r.Group == "gemini-image" {
 		count := 1
+		parts := []dto.GeminiPart{{Text: r.Prompt}}
+		if r.Reference != nil {
+			parts = append(parts, dto.GeminiPart{InlineData: &dto.GeminiInlineData{
+				MimeType: r.Reference.MIMEType, Data: r.Reference.Data,
+			}})
+		}
 		body, err := common.Marshal(dto.GeminiChatRequest{
-			Contents:         []dto.GeminiChatContent{{Role: "user", Parts: []dto.GeminiPart{{Text: r.Prompt}}}},
+			Contents:         []dto.GeminiChatContent{{Role: "user", Parts: parts}},
 			GenerationConfig: dto.GeminiChatGenerationConfig{CandidateCount: &count, ResponseModalities: []string{"IMAGE"}},
 		})
-		return "/v1beta/models/" + r.Model + ":generateContent", body, err
+		return "/v1beta/models/" + r.Model + ":generateContent", "application/json", body, err
 	}
-	body, err := common.Marshal(gin.H{"model": r.Model, "prompt": r.Prompt, "n": 1})
-	return "/v1/images/generations", body, err
+	if r.Reference == nil {
+		body, err := common.Marshal(gin.H{"model": r.Model, "prompt": r.Prompt, "n": 1})
+		return "/v1/images/generations", "application/json", body, err
+	}
+
+	var form bytes.Buffer
+	writer := multipart.NewWriter(&form)
+	for _, field := range []struct{ name, value string }{{"model", r.Model}, {"prompt", r.Prompt}, {"n", "1"}} {
+		if err := writer.WriteField(field.name, field.value); err != nil {
+			return "", "", nil, err
+		}
+	}
+	header := make(textproto.MIMEHeader)
+	header.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{
+		"name": "image", "filename": "reference." + strings.TrimPrefix(r.Reference.MIMEType, "image/"),
+	}))
+	header.Set("Content-Type", r.Reference.MIMEType)
+	part, err := writer.CreatePart(header)
+	if err != nil {
+		return "", "", nil, err
+	}
+	if _, err := part.Write(reference); err != nil {
+		return "", "", nil, err
+	}
+	if err := writer.Close(); err != nil {
+		return "", "", nil, err
+	}
+	return "/v1/images/edits", writer.FormDataContentType(), form.Bytes(), nil
 }
 
 // PrepareImageStudio invokes the normal distributor and relay with a
@@ -152,7 +209,7 @@ func PrepareImageStudio(c *gin.Context) {
 		return
 	}
 	var request imageStudioRequest
-	if err := common.DecodeJson(http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10), &request); err != nil {
+	if err := common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, imageStudioMaxRequest), &request); err != nil {
 		imageStudioError(c, http.StatusBadRequest, "Invalid image generation request")
 		return
 	}
@@ -177,7 +234,7 @@ func PrepareImageStudio(c *gin.Context) {
 		imageStudioError(c, http.StatusConflict, "Review the current price before generating")
 		return
 	}
-	path, body, err := request.relayPayload()
+	path, contentType, body, err := request.relayPayload()
 	if err != nil {
 		imageStudioError(c, http.StatusBadRequest, "Invalid image generation request")
 		return
@@ -219,16 +276,21 @@ func PrepareImageStudio(c *gin.Context) {
 		Free: free, MaxQuota: request.Quote,
 	})
 	original := c.Request
+	common.CleanupBodyStorage(c)
+	c.Set(common.KeyRequestBody, nil)
 	c.Request = original.Clone(ctx)
 	c.Request.URL.Path, c.Request.URL.RawPath, c.Request.URL.RawQuery = path, "", ""
 	c.Request.RequestURI = path
-	c.Request.Header = http.Header{"Content-Type": {"application/json"}}
+	c.Request.Header = http.Header{"Content-Type": {contentType}}
 	c.Request.Body = io.NopCloser(bytes.NewReader(body))
 	c.Request.ContentLength = int64(len(body))
 	orgWriter := c.Writer
 	capture := &imageStudioWriter{ResponseWriter: orgWriter, headers: make(http.Header), status: http.StatusOK}
 	c.Writer = capture
 	defer func() {
+		if form := c.Request.MultipartForm; form != nil {
+			_ = form.RemoveAll()
+		}
 		c.Writer = orgWriter
 		c.Request = original
 	}()
@@ -340,18 +402,26 @@ func studioImage(ctx context.Context, payload []byte, gemini bool) ([]byte, stri
 	} else if imageURL != "" {
 		data, err = fetchImageStudioURL(ctx, imageURL)
 	}
-	if err != nil || len(data) == 0 || len(data) > imageStudioMaxImage {
+	if err != nil {
 		return nil, "", errors.New("missing or invalid image")
+	}
+	mime, err := validateStudioImage(data)
+	return data, mime, err
+}
+
+func validateStudioImage(data []byte) (string, error) {
+	if len(data) == 0 || len(data) > imageStudioMaxImage {
+		return "", errors.New("missing or invalid image")
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width > 4096 || config.Height > 4096 ||
 		!slices.Contains([]string{"png", "jpeg", "webp"}, format) {
-		return nil, "", errors.New("unsupported image")
+		return "", errors.New("unsupported image")
 	}
 	if _, _, err = image.Decode(bytes.NewReader(data)); err != nil {
-		return nil, "", err
+		return "", err
 	}
-	return data, "image/" + format, nil
+	return "image/" + format, nil
 }
 
 func fetchImageStudioURL(ctx context.Context, location string) ([]byte, error) {

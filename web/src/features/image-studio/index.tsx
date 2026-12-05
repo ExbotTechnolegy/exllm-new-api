@@ -26,6 +26,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -59,7 +60,13 @@ type StudioOptions = {
   quota_per_unit: number
 }
 
+const referenceTypes = ['image/png', 'image/jpeg', 'image/webp']
+const referenceLimit = 16 * 1024 * 1024
+
+type ReferenceImage = { mime_type: string; data: string }
+
 type Generation = {
+  reference_image?: ReferenceImage
   request_id: string
   model: string
   group: string
@@ -77,6 +84,10 @@ export function ImageStudio() {
   const userId = useAuthStore((state) => state.auth.user?.id)
   const [selected, setSelected] = useState('')
   const [prompt, setPrompt] = useState('')
+  const promptInput = useRef<HTMLTextAreaElement>(null)
+  const [reference, setReference] = useState<ReferenceImage>()
+  const [reading, setReading] = useState(false)
+  const [referenceError, setReferenceError] = useState('')
   const [activeRequest, setActiveRequest] = useState<Generation>()
   const inFlight = Boolean(activeRequest)
   const running = useRef(false)
@@ -120,7 +131,8 @@ export function ImageStudio() {
     model &&
     retry.model === model.model &&
     retry.group === model.group &&
-    retry.prompt === prompt.trim()
+    retry.prompt === prompt.trim() &&
+    retry.reference_image === reference
       ? retry
       : undefined
   const displayedRequest = activeRequest ?? retryRequest
@@ -136,6 +148,34 @@ export function ImageStudio() {
   else if (free) submitLabel = t('Generate for free')
   else if (model) {
     submitLabel = t('Generate · Est. {{price}}', { price: estimatedPrice })
+  }
+
+  function chooseReference(blob: Blob, focusPrompt = false) {
+    if (inFlight || reading || confirmed) return
+    if (
+      !referenceTypes.includes(blob.type) ||
+      !blob.size ||
+      blob.size > referenceLimit
+    ) {
+      setReferenceError(t('Choose a PNG, JPEG or WebP image up to 16 MiB.'))
+      return
+    }
+    setReading(true)
+    setReferenceError('')
+    const reader = new FileReader()
+    reader.onload = () => {
+      const url = String(reader.result)
+      setReference({
+        mime_type: blob.type,
+        data: url.slice(url.indexOf(',') + 1),
+      })
+      setError('')
+      if (focusPrompt) promptInput.current?.focus()
+    }
+    reader.onerror = () =>
+      setReferenceError(t('Could not read the image. Please try again.'))
+    reader.onloadend = () => setReading(false)
+    reader.readAsDataURL(blob)
   }
 
   async function generate(request: Generation) {
@@ -192,13 +232,15 @@ export function ImageStudio() {
   }
 
   function submit() {
-    if (!model || !prompt.trim() || running.current || confirmed) return
+    if (!model || !prompt.trim() || running.current || confirmed || reading)
+      return
     if (retryRequest) {
       void generate(retryRequest)
       return
     }
     const request: Generation = {
       request_id: crypto.randomUUID(),
+      ...(reference && { reference_image: reference }),
       model: model.model,
       group: model.group,
       prompt: prompt.trim(),
@@ -280,9 +322,60 @@ export function ImageStudio() {
                     </Select>
                   </div>
                 )}
+                <div className='grid min-w-0 gap-2'>
+                  <Label htmlFor='studio-reference'>
+                    {t('Reference image (optional)')}
+                  </Label>
+                  <Input
+                    type='file'
+                    id='studio-reference'
+                    accept={referenceTypes.join(',')}
+                    disabled={inFlight || reading || Boolean(confirmed)}
+                    aria-describedby='studio-reference-hint'
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      if (file) chooseReference(file)
+                    }}
+                  />
+                  <p
+                    id='studio-reference-hint'
+                    className='text-muted-foreground text-xs'
+                  >
+                    {t('PNG, JPEG or WebP · Up to 16 MiB')}
+                  </p>
+                  {reference && (
+                    <div className='flex flex-wrap items-center gap-2'>
+                      <img
+                        src={`data:${reference.mime_type};base64,${reference.data}`}
+                        alt={t('Reference image')}
+                        className='size-16 rounded-md border object-contain'
+                      />
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='ghost'
+                        disabled={inFlight || reading || Boolean(confirmed)}
+                        onClick={() => {
+                          setReference(undefined)
+                          setReferenceError('')
+                          setError('')
+                        }}
+                      >
+                        {t('Remove')}
+                      </Button>
+                    </div>
+                  )}
+                  {referenceError && (
+                    <p role='alert' className='text-destructive text-sm'>
+                      {referenceError}
+                    </p>
+                  )}
+                </div>
                 <div className='grid gap-2'>
                   <Label htmlFor='studio-prompt'>{t('Prompt')}</Label>
                   <Textarea
+                    ref={promptInput}
                     id='studio-prompt'
                     required
                     value={prompt}
@@ -321,7 +414,7 @@ export function ImageStudio() {
                 )}
                 <Button
                   type='submit'
-                  disabled={inFlight || !model || !prompt.trim()}
+                  disabled={inFlight || reading || !model || !prompt.trim()}
                 >
                   {inFlight ? (
                     <Loader2 className='animate-spin' aria-hidden />
@@ -335,23 +428,34 @@ export function ImageStudio() {
           </Card>
           <Card className='min-w-0'>
             <CardHeader className='border-b'>
-              <div className='flex items-center justify-between gap-3'>
+              <div className='flex flex-wrap items-center justify-between gap-3'>
                 <CardTitle>{t('Image Preview')}</CardTitle>
                 {preview && image && (
-                  <Button
-                    variant='outline'
-                    size='sm'
-                    nativeButton={false}
-                    render={
-                      <a
-                        href={preview}
-                        download={`exai-image.${image.type.split('/')[1]}`}
-                      />
-                    }
-                  >
-                    <Download aria-hidden />
-                    {t('Download')}
-                  </Button>
+                  <div className='flex flex-wrap gap-2'>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='outline'
+                      disabled={inFlight || reading || Boolean(confirmed)}
+                      onClick={() => chooseReference(image, true)}
+                    >
+                      {t('Continue editing')}
+                    </Button>
+                    <Button
+                      variant='outline'
+                      size='sm'
+                      nativeButton={false}
+                      render={
+                        <a
+                          href={preview}
+                          download={`exai-image.${image.type.split('/')[1]}`}
+                        />
+                      }
+                    >
+                      <Download aria-hidden />
+                      {t('Download')}
+                    </Button>
+                  </div>
                 )}
               </div>
             </CardHeader>

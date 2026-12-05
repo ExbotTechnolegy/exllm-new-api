@@ -125,7 +125,9 @@ func GeminiHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 			return newAPIError
 		}
 
-		logger.LogDebug(c, "Gemini request body: %s", jsonData)
+		if relaycommon.ImageStudioChargeFor(c) == nil {
+			logger.LogDebug(c, "Gemini request body: %s", jsonData)
+		}
 
 		body, closer, err := relaycommon.NewOutboundJSONBody(jsonData)
 		if err != nil {

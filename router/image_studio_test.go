@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -153,8 +154,9 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 	var pngBytes bytes.Buffer
 	require.NoError(t, png.Encode(&pngBytes, image))
 	encoded := base64.StdEncoding.EncodeToString(pngBytes.Bytes())
-	var openaiCalls, geminiCalls atomic.Int32
+	var openaiCalls, openaiEdits, geminiCalls, geminiEdits atomic.Int32
 	var invalidImage atomic.Bool
+	var failEdit atomic.Bool
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -174,9 +176,48 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 				return
 			}
 			_, _ = fmt.Fprintf(w, `{"data":[{"b64_json":%q}]}`, encoded)
+		case "/v1/images/edits":
+			openaiEdits.Add(1)
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				t.Errorf("cannot parse upstream image edit: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			defer r.MultipartForm.RemoveAll()
+			file, header, err := r.FormFile("image")
+			if err != nil {
+				t.Errorf("missing upstream reference image: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			defer file.Close()
+			data, err := io.ReadAll(file)
+			if err != nil || !bytes.Equal(data, pngBytes.Bytes()) ||
+				header.Header.Get("Content-Type") != "image/png" || len(r.MultipartForm.File["image"]) != 1 ||
+				r.FormValue("model") != "gpt-image-2" || r.FormValue("prompt") != "mock picture" ||
+				r.FormValue("n") != "1" || r.Header.Get("Authorization") != "Bearer mock-openai" {
+				t.Error("incorrect OpenAI image edit request")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if failEdit.Load() {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":{"message":"mock edit refused","type":"invalid_request_error"}}`))
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"data":[{"b64_json":%q}]}`, encoded)
 		case "/v1beta/models/gemini-3.1-flash-image:generateContent":
 			geminiCalls.Add(1)
 			var body struct {
+				Contents []struct {
+					Parts []struct {
+						Text       string
+						InlineData *struct {
+							MIMEType string `json:"mimeType"`
+							Data     string
+						}
+					}
+				}
 				GenerationConfig struct {
 					CandidateCount     int
 					ResponseModalities []string
@@ -188,6 +229,20 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 				t.Errorf("incorrect Gemini image request")
 				w.WriteHeader(http.StatusBadRequest)
 				return
+			}
+			if len(body.Contents) != 1 || len(body.Contents[0].Parts) == 0 || body.Contents[0].Parts[0].Text != "mock picture" {
+				t.Error("incorrect Gemini image prompt")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if parts := body.Contents[0].Parts; len(parts) > 1 {
+				if len(parts) != 2 || parts[1].InlineData == nil ||
+					parts[1].InlineData.MIMEType != "image/png" || parts[1].InlineData.Data != encoded {
+					t.Error("incorrect Gemini reference image")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				geminiEdits.Add(1)
 			}
 			_, _ = fmt.Fprintf(w, `{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":%q}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":16,"totalTokenCount":21}}`, encoded)
 		default:
@@ -209,13 +264,17 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 	require.NoError(t, err)
 	engine := gin.New()
 	SetApiRouter(engine)
-	post := func(availableToken string, id string, gemini bool, mode string, quote int) *httptest.ResponseRecorder {
+	post := func(availableToken string, id string, gemini bool, mode string, quote int, references ...gin.H) *httptest.ResponseRecorder {
 		t.Helper()
 		modelName, modelGroup := "gpt-image-2", "chatgpt-image"
 		if gemini {
 			modelName, modelGroup = "gemini-3.1-flash-image", "gemini-image"
 		}
-		body, err := common.Marshal(gin.H{"request_id": id, "prompt": "mock picture", "model": modelName, "group": modelGroup, "mode": mode, "confirmed_quota": quote})
+		payload := gin.H{"request_id": id, "prompt": "mock picture", "model": modelName, "group": modelGroup, "mode": mode, "confirmed_quota": quote}
+		if len(references) > 0 {
+			payload["reference_image"] = references[0]
+		}
+		body, err := common.Marshal(payload)
 		require.NoError(t, err)
 		req := httptest.NewRequest(http.MethodPost, "/api/image-studio/generate", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -268,10 +327,20 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 	require.Equal(t, 5, remaining())
 	invalidImage.Store(false)
 
+	reference := gin.H{"mime_type": "image/png", "data": encoded}
+	mismatched := gin.H{"mime_type": "image/jpeg", "data": encoded}
+	require.Equal(t, http.StatusBadRequest, post(session.AccessToken, uuid.NewString(), false, "free", 0, mismatched).Code)
+	require.Zero(t, openaiEdits.Load())
+	failEdit.Store(true)
+	require.Equal(t, http.StatusBadRequest, post(session.AccessToken, uuid.NewString(), false, "free", 0, reference).Code)
+	require.Equal(t, 5, remaining())
+	failEdit.Store(false)
+
 	id := uuid.NewString()
-	expectImage(post(session.AccessToken, id, false, "free", 0))
-	require.Equal(t, http.StatusConflict, post(session.AccessToken, id, false, "free", 0).Code)
-	for range 4 {
+	expectImage(post(session.AccessToken, id, false, "free", 0, reference))
+	require.Equal(t, http.StatusConflict, post(session.AccessToken, id, false, "free", 0, reference).Code)
+	expectImage(post(session.AccessToken, uuid.NewString(), true, "free", 0, reference))
+	for range 3 {
 		expectImage(post(session.AccessToken, uuid.NewString(), true, "free", 0))
 	}
 	require.Zero(t, remaining())
@@ -286,6 +355,8 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 	quota, err = model.GetUserQuota(user.Id, true)
 	require.NoError(t, err)
 	require.Equal(t, user.Quota-70_000, quota)
-	require.EqualValues(t, 3, openaiCalls.Load())
+	require.EqualValues(t, 2, openaiCalls.Load())
+	require.EqualValues(t, 2, openaiEdits.Load())
 	require.EqualValues(t, 4, geminiCalls.Load())
+	require.EqualValues(t, 1, geminiEdits.Load())
 }
