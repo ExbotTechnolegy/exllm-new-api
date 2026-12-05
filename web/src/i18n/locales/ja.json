@@ -20,6 +20,8 @@
     "PNG, JPEG or WebP · Up to 16 MiB": "PNG、JPEG、WebP・最大 16 MiB",
     "Choose a PNG, JPEG or WebP image up to 16 MiB.": "16 MiB 以下の PNG、JPEG、WebP 画像を選択してください。",
     "Could not read the image. Please try again.": "画像を読み込めません。もう一度お試しください。",
+    "Recent images on this browser": "このブラウザーの最近の画像",
+    "Browser image history is unavailable.": "ブラウザーの画像履歴を利用できません。",
     "Generate image": "画像を生成",
     "Generate one image for an estimated {{price}}?": "見積額 {{price}} で画像を 1 枚生成しますか？",
     "Generating…": "生成中…",

@@ -20,6 +20,8 @@
     "PNG, JPEG or WebP · Up to 16 MiB": "PNG, JPEG hoặc WebP · Tối đa 16 MiB",
     "Choose a PNG, JPEG or WebP image up to 16 MiB.": "Chọn ảnh PNG, JPEG hoặc WebP tối đa 16 MiB.",
     "Could not read the image. Please try again.": "Không đọc được ảnh. Vui lòng thử lại.",
+    "Recent images on this browser": "Ảnh gần đây trên trình duyệt này",
+    "Browser image history is unavailable.": "Không thể sử dụng lịch sử ảnh trên trình duyệt.",
     "Generate image": "Tạo ảnh",
     "Generate one image for an estimated {{price}}?": "Tạo một ảnh với giá ước tính {{price}}?",
     "Generating…": "Đang tạo…",

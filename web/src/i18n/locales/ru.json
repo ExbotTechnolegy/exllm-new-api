@@ -20,6 +20,8 @@
     "PNG, JPEG or WebP · Up to 16 MiB": "PNG, JPEG или WebP · До 16 МиБ",
     "Choose a PNG, JPEG or WebP image up to 16 MiB.": "Выберите изображение PNG, JPEG или WebP размером до 16 МиБ.",
     "Could not read the image. Please try again.": "Не удалось прочитать изображение. Попробуйте ещё раз.",
+    "Recent images on this browser": "Недавние изображения в этом браузере",
+    "Browser image history is unavailable.": "История изображений в браузере недоступна.",
     "Generate image": "Создать изображение",
     "Generate one image for an estimated {{price}}?": "Создать одно изображение примерно за {{price}}?",
     "Generating…": "Генерация…",

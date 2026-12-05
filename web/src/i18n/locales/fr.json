@@ -20,6 +20,8 @@
     "PNG, JPEG or WebP · Up to 16 MiB": "PNG, JPEG ou WebP · 16 Mio maximum",
     "Choose a PNG, JPEG or WebP image up to 16 MiB.": "Choisissez une image PNG, JPEG ou WebP de 16 Mio maximum.",
     "Could not read the image. Please try again.": "Impossible de lire l’image. Réessayez.",
+    "Recent images on this browser": "Images récentes sur ce navigateur",
+    "Browser image history is unavailable.": "L’historique local des images est indisponible.",
     "Generate image": "Générer une image",
     "Generate one image for an estimated {{price}}?": "Générer une image pour environ {{price}} ?",
     "Generating…": "Génération…",

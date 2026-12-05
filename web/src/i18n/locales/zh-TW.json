@@ -20,6 +20,8 @@
     "PNG, JPEG or WebP · Up to 16 MiB": "PNG、JPEG 或 WebP，最大 16 MiB",
     "Choose a PNG, JPEG or WebP image up to 16 MiB.": "請選擇不超過 16 MiB 的 PNG、JPEG 或 WebP 圖片。",
     "Could not read the image. Please try again.": "無法讀取圖片，請再試一次。",
+    "Recent images on this browser": "此瀏覽器的最近圖片",
+    "Browser image history is unavailable.": "暫時無法使用本機圖片記錄。",
     "Generate image": "生成圖片",
     "Generate one image for an estimated {{price}}?": "預估 {{price}}，確認生成一張圖片嗎？",
     "Generating…": "正在生成…",

@@ -44,6 +44,8 @@ import {
 } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { localImages, type StudioImage } from './history'
+
 type StudioModel = {
   model: string
   group: string
@@ -94,7 +96,25 @@ export function ImageStudio() {
   const [error, setError] = useState('')
   const [retry, setRetry] = useState<Generation>()
   const [confirmed, setConfirmed] = useState<Generation>()
-  const [image, setImage] = useState<Blob>()
+  const [history, setHistory] = useState<StudioImage[]>([])
+  const [historyUnavailable, setHistoryUnavailable] = useState(false)
+  const [result, setResult] = useState<{ id: string; blob: Blob }>()
+  const image = result?.blob
+  const historyRevision = useRef(0)
+  useEffect(() => {
+    if (!userId) return
+    const revision = ++historyRevision.current
+    void localImages(userId)
+      .then((items) => {
+        if (historyRevision.current === revision) setHistory(items)
+      })
+      .catch(() => {
+        if (historyRevision.current === revision) setHistoryUnavailable(true)
+      })
+    return () => {
+      historyRevision.current++
+    }
+  }, [userId])
   const [preview, setPreview] = useState('')
   const options = useQuery({
     queryKey: ['image-studio', userId],
@@ -197,7 +217,27 @@ export function ImageStudio() {
       if (!response.data.type.startsWith('image/')) {
         throw new Error('Unexpected image response')
       }
-      setImage(response.data)
+      const item = {
+        id: request.request_id,
+        blob: response.data,
+        prompt: request.prompt,
+        created: Date.now(),
+      }
+      setResult(item)
+      if (userId) {
+        const revision = ++historyRevision.current
+        void localImages(userId, { ...item, userId })
+          .then((items) => {
+            if (historyRevision.current === revision) {
+              setHistory(items)
+              setHistoryUnavailable(false)
+            }
+          })
+          .catch(() => {
+            if (historyRevision.current === revision)
+              setHistoryUnavailable(true)
+          })
+      }
       setRetry(undefined)
     } catch (cause) {
       const payload = isAxiosError(cause) ? cause.response?.data : undefined
@@ -495,6 +535,31 @@ export function ImageStudio() {
                   </div>
                 )}
               </div>
+              {history.length > 0 && (
+                <section
+                  aria-label={t('Recent images on this browser')}
+                  className='grid min-w-0 gap-2'
+                >
+                  <h3 className='text-sm font-medium'>
+                    {t('Recent images on this browser')}
+                  </h3>
+                  <div className='grid grid-cols-4 gap-2 sm:grid-cols-8'>
+                    {history.map((item) => (
+                      <HistoryThumbnail
+                        key={item.id}
+                        item={item}
+                        selected={result?.id === item.id}
+                        onSelect={() => setResult(item)}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+              {historyUnavailable && (
+                <p role='status' className='text-muted-foreground text-xs'>
+                  {t('Browser image history is unavailable.')}
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -516,5 +581,35 @@ export function ImageStudio() {
         />
       </SectionPageLayout.Content>
     </SectionPageLayout>
+  )
+}
+
+function HistoryThumbnail({
+  item,
+  selected,
+  onSelect,
+}: {
+  item: StudioImage
+  selected: boolean
+  onSelect: () => void
+}) {
+  const [url, setUrl] = useState('')
+  useEffect(() => {
+    const url = URL.createObjectURL(item.blob)
+    setUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [item.blob])
+  return (
+    <Button
+      type='button'
+      variant='outline'
+      aria-pressed={selected}
+      aria-label={item.prompt}
+      title={item.prompt}
+      onClick={onSelect}
+      className='aria-pressed:ring-primary aspect-square h-auto w-full min-w-0 overflow-hidden p-0 aria-pressed:ring-2'
+    >
+      {url && <img src={url} alt='' className='size-full object-cover' />}
+    </Button>
   )
 }

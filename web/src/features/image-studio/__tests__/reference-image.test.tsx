@@ -20,7 +20,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import { useAuthStore } from '@/stores/auth-store'
+
 import { ImageStudio } from '..'
+import * as history from '../history'
 
 const requests = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: requests }))
@@ -31,6 +34,7 @@ vi.mock('@/components/layout', async () => ({
 }))
 
 afterEach(() => {
+  useAuthStore.getState().auth.setUser(null)
   vi.unstubAllGlobals()
   requests.post.mockReset()
 })
@@ -163,3 +167,44 @@ it.each([
     ).not.toBeInTheDocument()
   }
 )
+
+it('selects a local history image for download and editing without starting a generation', async () => {
+  useAuthStore.getState().auth.setUser({ id: 1, username: 'demo', role: 1 })
+  const previous = {
+    id: 'old',
+    userId: 1,
+    created: 1,
+    prompt: 'Blue sky',
+    blob: new Blob(['sky'], { type: 'image/jpeg' }),
+  }
+  vi.spyOn(history, 'localImages').mockResolvedValue([previous])
+  await openStudio()
+  fireEvent.click(await screen.findByRole('button', { name: 'Blue sky' }))
+  expect(await screen.findByRole('button', { name: 'Download' })).toHaveAttribute(
+    'download',
+    'exai-image.jpeg'
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Continue editing' }))
+  expect(
+    await screen.findByRole('img', { name: 'Reference image' })
+  ).toHaveAttribute('src', 'data:image/jpeg;base64,c2t5')
+  expect(requests.post).not.toHaveBeenCalled()
+})
+
+it('keeps a generated image available when browser storage fails', async () => {
+  useAuthStore.getState().auth.setUser({ id: 1, username: 'demo', role: 1 })
+  vi.spyOn(history, 'localImages')
+    .mockResolvedValueOnce([])
+    .mockRejectedValue(new Error('Quota exceeded'))
+  requests.post.mockResolvedValue({
+    data: new Blob(['new'], { type: 'image/png' }),
+  })
+  await openStudio()
+  fireEvent.click(screen.getByRole('button', { name: 'Generate for free' }))
+  await screen.findByText('Browser image history is unavailable.')
+  expect(screen.getByRole('button', { name: 'Continue editing' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Download' })).toHaveAttribute(
+    'href',
+    'blob:preview'
+  )
+})

@@ -16,7 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import {
+  createFileRoute,
+  Outlet,
+  redirect,
+  useLocation,
+} from '@tanstack/react-router'
 
 import { AuthenticatedLayout } from '@/components/layout'
 import { resolveAuthentication } from '@/lib/auth-session'
@@ -39,5 +44,20 @@ export const Route = createFileRoute('/_authenticated')({
       })
     }
   },
-  component: AuthenticatedLayout,
+  component: ConsoleLayout,
 })
+
+function ConsoleLayout() {
+  const embeddedStudio = useLocation({
+    select: (location) =>
+      location.pathname === '/image-studio' &&
+      new URLSearchParams(location.searchStr).get('embedded') === 'true',
+  })
+  return embeddedStudio ? (
+    <div className='flex h-svh min-w-0 flex-col'>
+      <Outlet />
+    </div>
+  ) : (
+    <AuthenticatedLayout />
+  )
+}
