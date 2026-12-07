@@ -620,11 +620,20 @@ func TestPhoneAccountCanCompleteAndMaintainLoginCredentials(t *testing.T) {
 			require.Contains(t, change(`{"username":"renamed-exai-login"}`, nil, identity), `"success":false`)
 			proof, err = verify(identity, service.VerificationScopeUsernameChange, service.VerificationMethodPassword, "another-example!42")
 			require.NoError(t, err)
+			displayName := "Studio nickname"
+			wantDisplayName := displayName
+			if kind == "new registration" {
+				displayName = "my-exai-login"
+				wantDisplayName = "renamed-exai-login"
+			}
+			require.NoError(t, model.DB.Model(user).Update("display_name", displayName).Error)
 			renamed := change(`{"username":"renamed-exai-login"}`, proof, identity)
 			require.Contains(t, renamed, `"success":true`)
 			require.Contains(t, renamed, `"username":"renamed-exai-login"`)
+			require.Contains(t, renamed, `"display_name":"`+wantDisplayName+`"`)
 			login = model.User{Username: "renamed-exai-login", Password: "another-example!42"}
 			require.NoError(t, login.ValidateAndFill())
+			require.Equal(t, wantDisplayName, login.DisplayName)
 			require.Equal(t, user.Id, login.Id)
 		})
 	}

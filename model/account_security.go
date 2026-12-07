@@ -57,18 +57,29 @@ func ChangeUserPassword(identity AuthSessionIdentity, update *User, firstPasswor
 	})
 }
 
-// ChangeUsername updates only the login name under the same account/session
-// lock used by password changes. The unique users index settles name races.
-func ChangeUsername(identity AuthSessionIdentity, username string) error {
-	return DB.Transaction(func(tx *gorm.DB) error {
+// ChangeUsername keeps the default display name in sync and preserves a custom nickname.
+func ChangeUsername(identity AuthSessionIdentity, username string) (string, error) {
+	var displayName string
+	err := DB.Transaction(func(tx *gorm.DB) error {
 		if err := ValidateAuthSessionWithTx(tx, identity); err != nil {
 			return err
 		}
 		if _, err := IncrementUserAuthVersionWithTx(tx, identity.UserID); err != nil {
 			return err
 		}
-		return tx.Model(&User{}).Where("id = ?", identity.UserID).Update("username", username).Error
+		var current User
+		if err := tx.Select("username", "display_name").First(&current, identity.UserID).Error; err != nil {
+			return err
+		}
+		displayName = current.DisplayName
+		changes := map[string]any{"username": username}
+		if displayName == current.Username {
+			displayName = username
+			changes["display_name"] = displayName
+		}
+		return tx.Model(&User{}).Where("id = ?", identity.UserID).Updates(changes).Error
 	})
+	return displayName, err
 }
 
 // AccountLoginMethods is a snapshot of administrator-enabled login mechanisms.

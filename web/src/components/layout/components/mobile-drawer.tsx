@@ -98,8 +98,11 @@ function MobileUserProfile({ user, onNavigate }: MobileUserProfileProps) {
           </Avatar>
           <div className='flex flex-1 flex-col gap-0.5 overflow-hidden'>
             <p className='text-foreground truncate font-medium'>
-              {displayName}
+              {user.username || displayName}
             </p>
+            {user.username && displayName !== user.username && (
+              <p className='text-muted-foreground truncate text-xs'>{displayName}</p>
+            )}
             <div className='flex items-center gap-1.5'>
               <span className='text-muted-foreground text-xs'>{roleLabel}</span>
               {user.group && (

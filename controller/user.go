@@ -1023,7 +1023,8 @@ func updateVerifiedUsername(c *gin.Context, username string) {
 		common.ApiErrorT(c, "Username is already in use")
 		return
 	}
-	if err := model.ChangeUsername(identity, username); err != nil {
+	displayName, err := model.ChangeUsername(identity, username)
+	if err != nil {
 		if exists, lookupErr := model.CheckUserExistOrDeleted(username, ""); lookupErr == nil && exists {
 			common.ApiErrorT(c, "Username is already in use")
 			return
@@ -1043,7 +1044,7 @@ func updateVerifiedUsername(c *gin.Context, username string) {
 	recordUserSecurityAudit(c, identity.UserID, "user.username_change", map[string]any{"success": true})
 	setAuthNoStore(c)
 	data := authRotationData(bundle)
-	data["user"] = gin.H{"id": identity.UserID, "username": username}
+	data["user"] = gin.H{"id": identity.UserID, "username": username, "display_name": displayName}
 	common.ApiSuccess(c, data)
 }
 
