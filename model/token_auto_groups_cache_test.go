@@ -9,14 +9,15 @@ import (
 )
 
 func TestTokenAutoGroupsRoundTripThroughRedisHashCache(t *testing.T) {
-	useUserCacheMiniRedis(t)
+	server := useUserCacheMiniRedis(t)
 	token := Token{
-		Id:         42,
-		UserId:     7,
-		Key:        "token-auto-groups-cache-key",
-		Name:       "auto-cache",
-		Group:      "auto",
-		AutoGroups: `["vip","default"]`,
+		Id:          42,
+		UserId:      7,
+		Key:         "token-auto-groups-cache-key",
+		Name:        "auto-cache",
+		Group:       "auto",
+		AutoGroups:  `["vip","default"]`,
+		ModelGroups: `{"codex":"codex-plus"}`,
 	}
 
 	require.NoError(t, cacheSetTokenForTest(token))
@@ -26,6 +27,12 @@ func TestTokenAutoGroupsRoundTripThroughRedisHashCache(t *testing.T) {
 	groups, err := cached.GetAutoGroups()
 	require.NoError(t, err)
 	assert.Equal(t, []string{"vip", "default"}, groups)
+	bindings, err := cached.GetModelGroups()
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"codex": "codex-plus"}, bindings)
+	server.HSet(getTokenCacheKey(token.Key), "ModelGroups", `{"codex":"codex-svip"}`)
+	_, err = cacheGetTokenByKey(token.Key)
+	require.Error(t, err)
 }
 
 func TestTokenAllowUserQuotaQueryRoundTripsThroughRedisHashCache(t *testing.T) {

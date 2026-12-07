@@ -43,6 +43,9 @@ func GetUserGroups(c *gin.Context) {
 				"ratio": service.GetUserGroupRatio(userGroup, groupName),
 				"desc":  desc,
 			}
+			if family := service.ModelGroupFamily(groupName); family != "" && service.IsPublishedGroup(groupName) {
+				usableGroups[groupName]["model_family"] = family
+			}
 		}
 	}
 	if _, ok := userUsableGroups["auto"]; ok {

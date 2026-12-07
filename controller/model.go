@@ -215,7 +215,7 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 		return modelListGroups{
 			userGroup:   userGroup,
 			tokenGroup:  tokenGroup,
-			ownerGroups: service.GetRequestAutoGroups(c, userGroup),
+			ownerGroups: append(service.GetRequestModelGroups(c), service.GetRequestAutoGroups(c, userGroup)...),
 		}, nil
 	}
 
@@ -226,7 +226,7 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 	return modelListGroups{
 		userGroup:   userGroup,
 		tokenGroup:  tokenGroup,
-		ownerGroups: []string{group},
+		ownerGroups: append(service.GetRequestModelGroups(c), group),
 	}, nil
 }
 

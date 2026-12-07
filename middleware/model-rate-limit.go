@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 
 	"github.com/gin-gonic/gin"
@@ -169,9 +170,35 @@ func modelRequestSucceeded(c *gin.Context) bool {
 	return c.Writer.Status() < 400 && !status.ResponseFailed()
 }
 
+// PluginModelRequestRateLimit preserves early throttling for ordinary keys.
+// A key with bindings needs the plugin's model and endpoint resolved first.
+func PluginModelRequestRateLimit() (before, after gin.HandlerFunc) {
+	limit := ModelRequestRateLimit()
+	limitFor := func(bound bool) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			_, hasBindings := common.GetContextKey(c, constant.ContextKeyTokenModelGroups)
+			if hasBindings == bound {
+				limit(c)
+				return
+			}
+			c.Next()
+		}
+	}
+	return limitFor(false), limitFor(true)
+}
+
 // ModelRequestRateLimit 模型请求限流中间件
 func ModelRequestRateLimit() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		if _, hasBindings := common.GetContextKey(c, constant.ContextKeyTokenModelGroups); hasBindings {
+			request, selectChannel, err := getModelRequest(c)
+			if err == nil && selectChannel {
+				service.AppendTaskPluginIdentityFilter(c, c.GetString("expected_task_plugin_key"))
+				if !resolveRelayModelGroup(c, request.Model) {
+					return
+				}
+			}
+		}
 		// 在每个请求时检查是否启用限流
 		if !setting.ModelRequestRateLimitEnabled {
 			c.Next()

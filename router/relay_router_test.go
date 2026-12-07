@@ -11,9 +11,12 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/plugins"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -21,6 +24,121 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestTokenModelGroupBindings(t *testing.T) {
+	t.Setenv("EXAI_PUBLISHED_GROUPS", "codex-plus,claude-max-code,deepseek")
+	require.NoError(t, i18n.Init())
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.UserSession{}))
+	oldGroups, oldRatios, oldPrices := setting.UserUsableGroups2JSONString(), ratio_setting.GroupRatio2JSONString(), ratio_setting.ModelPrice2JSONString()
+	t.Cleanup(func() {
+		_ = setting.UpdateUserUsableGroupsByJSONString(oldGroups)
+		_ = ratio_setting.UpdateGroupRatioByJSONString(oldRatios)
+		_ = ratio_setting.UpdateModelPriceByJSONString(oldPrices)
+	})
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"codex-plus":"Codex","claude-max-code":"Claude","deepseek":"DeepSeek"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"codex-plus":0.3,"claude-max-code":0.7,"deepseek":1,"gemini-image":0.8}`))
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"codex-route":1,"claude-route":1,"fallback-route":1}`))
+	for group, models := range map[string]string{
+		"codex-plus": "codex-route", "claude-max-code": "claude-route", "deepseek": "codex-route,fallback-route",
+	} {
+		channel := model.Channel{Name: group, Group: group, Models: models, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled}
+		require.NoError(t, channel.Insert())
+	}
+	user := model.User{Username: "model-binding-test", Group: "deepseek", Status: common.UserStatusEnabled, AuthVersion: 1, Quota: 100}
+	require.NoError(t, model.DB.Create(&user).Error)
+	session, err := service.CreateLoginSession(user.Id, "password", "", "")
+	require.NoError(t, err)
+	legacy := model.Token{UserId: user.Id, Key: "legacymodelgroupkey", Group: "deepseek", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}
+	require.NoError(t, model.DB.Create(&legacy).Error)
+	engine := gin.New()
+	SetApiRouter(engine)
+	SetRelayRouter(engine)
+	// Stop before an upstream call while exercising the same retry and billing context.
+	engine.POST("/bindings-test", middleware.TokenAuth(), middleware.ModelRequestRateLimit(), middleware.Distribute(), func(c *gin.Context) {
+		info := relaycommon.GenRelayInfoOpenAI(c, nil)
+		ratio := helper.HandleGroupRatio(c, info)
+		channel, _, err := service.CacheGetRandomSatisfiedChannel(&service.RetryParam{
+			Ctx: c, TokenGroup: info.TokenGroup, ModelName: info.OriginModelName, Retry: common.GetPointer(1),
+		})
+		require.NoError(t, err)
+		require.NotNil(t, channel)
+		c.JSON(http.StatusOK, gin.H{"group": info.UsingGroup, "ratio": ratio.GroupRatio, "retry_channel_group": channel.Group, "channel": c.GetString("channel_name")})
+	})
+	call := func(method, path, token, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, req)
+		return response
+	}
+	create := func(groups string) string {
+		return call(http.MethodPost, "/api/token/", session.AccessToken, `{"name":"bindings","group":"deepseek","unlimited_quota":true,"model_groups":`+groups+`}`).Body.String()
+	}
+	require.Contains(t, create(`{"codex":"claude-max-code"}`), `"success":false`)
+	require.Contains(t, create(`{"gemini-image":"gemini-image"}`), `"success":false`)
+	require.Contains(t, create(`{"codex":"codex-plus","claude":"claude-max-code"}`), `"success":true`)
+	var token model.Token
+	require.NoError(t, model.DB.Where("name = ?", "bindings").First(&token).Error)
+	options := call(http.MethodGet, "/api/user/self/groups?purpose=new_key", session.AccessToken, "").Body.String()
+	require.Contains(t, options, `"model_family":"codex"`)
+	require.Contains(t, options, `"model_family":"claude"`)
+	models := call(http.MethodGet, "/v1/models", token.Key, "").Body.String()
+	require.Contains(t, models, `"id":"codex-route"`)
+	require.Contains(t, models, `"id":"claude-route"`)
+	require.Contains(t, models, `"id":"fallback-route"`)
+
+	oldLimitEnabled, oldLimits := setting.ModelRequestRateLimitEnabled, setting.ModelRequestRateLimitGroup2JSONString()
+	t.Cleanup(func() {
+		setting.ModelRequestRateLimitEnabled = oldLimitEnabled
+		_ = setting.UpdateModelRequestRateLimitGroupByJSONString(oldLimits)
+	})
+	setting.ModelRequestRateLimitEnabled = true
+	require.NoError(t, setting.UpdateModelRequestRateLimitGroupByJSONString(`{"claude-max-code":[1,0]}`))
+
+	for _, tc := range []struct {
+		key, model, group string
+		ratio             float64
+	}{
+		{token.Key, "codex-route", "codex-plus", 0.3},
+		{token.Key, "claude-route", "claude-max-code", 0.7},
+		{token.Key, "fallback-route", "deepseek", 1},
+		{legacy.Key, "codex-route", "deepseek", 1},
+	} {
+		response := call(http.MethodPost, "/bindings-test", tc.key, fmt.Sprintf(`{"model":%q}`, tc.model))
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		assert.JSONEq(t, fmt.Sprintf(`{"group":%q,"ratio":%v,"retry_channel_group":%q,"channel":%q}`, tc.group, tc.ratio, tc.group, tc.group), response.Body.String())
+	}
+	limited := call(http.MethodPost, "/bindings-test", token.Key, `{"model":"claude-route"}`)
+	assert.Equal(t, http.StatusTooManyRequests, limited.Code, limited.Body.String())
+	update := fmt.Sprintf(`{"id":%d,"name":"bindings","group":"deepseek","unlimited_quota":true,"expired_time":-1`, token.Id)
+	unchanged := call(http.MethodPut, "/api/token/", session.AccessToken, update+"}").Body.String()
+	require.Contains(t, unchanged, `"model_groups":{"claude":"claude-max-code","codex":"codex-plus"}`)
+
+	t.Setenv("EXAI_PUBLISHED_GROUPS", "claude-max-code,deepseek")
+	kept := call(http.MethodPut, "/api/token/", session.AccessToken, update+`,"model_groups":{"codex":"codex-plus"}}`).Body.String()
+	require.Contains(t, kept, `"model_groups":{"codex":"codex-plus"}`)
+	require.Contains(t, create(`{"codex":"codex-plus"}`), `"success":false`)
+	stillRouted := call(http.MethodPost, "/bindings-test", token.Key, `{"model":"codex-route"}`)
+	require.Equal(t, http.StatusOK, stillRouted.Code, stillRouted.Body.String())
+	assert.Contains(t, stillRouted.Body.String(), `"group":"codex-plus"`)
+
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"claude-max-code":"Claude","deepseek":"DeepSeek"}`))
+	revoked := call(http.MethodPost, "/bindings-test", token.Key, `{"model":"codex-route"}`)
+	require.Equal(t, http.StatusOK, revoked.Code, revoked.Body.String())
+	assert.Contains(t, revoked.Body.String(), `"group":"deepseek"`)
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"codex-plus":"Codex","claude-max-code":"Claude","deepseek":"DeepSeek"}`))
+
+	cleared := call(http.MethodPut, "/api/token/", session.AccessToken, update+`,"model_groups":{}}`).Body.String()
+	require.Contains(t, cleared, `"success":true`)
+	require.NotContains(t, cleared, `"model_groups"`)
+	readded := call(http.MethodPut, "/api/token/", session.AccessToken, update+`,"model_groups":{"codex":"codex-plus"}}`).Body.String()
+	require.Contains(t, readded, `"success":false`)
+	response := call(http.MethodPost, "/bindings-test", token.Key, `{"model":"codex-route"}`)
+	assert.Contains(t, response.Body.String(), `"group":"deepseek"`)
+}
 
 func TestPublishedGroupsPreserveExistingTokens(t *testing.T) {
 	t.Setenv("EXAI_PUBLISHED_GROUPS", "codex-plus")

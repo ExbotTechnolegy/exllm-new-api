@@ -34,14 +34,16 @@ func (input *tokenAutoGroupsInput) UnmarshalJSON(data []byte) error {
 
 type tokenRequest struct {
 	model.Token
-	AutoGroups tokenAutoGroupsInput `json:"auto_groups"`
+	AutoGroups  tokenAutoGroupsInput `json:"auto_groups"`
+	ModelGroups map[string]string    `json:"model_groups"`
 	// 指针区分“未传”和显式 false：新建时未传即开启，更新时未传则保留原值。
 	AllowUserQuotaQuery *bool `json:"allow_user_quota_query"`
 }
 
 type tokenResponse struct {
 	*model.Token
-	AutoGroups []string `json:"auto_groups"`
+	AutoGroups  []string          `json:"auto_groups"`
+	ModelGroups map[string]string `json:"model_groups,omitempty"`
 }
 
 func maxTokenQuota() int {
@@ -68,7 +70,8 @@ func buildMaskedTokenResponse(token *model.Token) *tokenResponse {
 	if len(autoGroups) == 0 {
 		autoGroups = nil
 	}
-	return &tokenResponse{Token: &maskedToken, AutoGroups: autoGroups}
+	modelGroups, _ := token.GetModelGroups()
+	return &tokenResponse{Token: &maskedToken, AutoGroups: autoGroups, ModelGroups: modelGroups}
 }
 
 func buildMaskedTokenResponses(tokens []*model.Token) []*tokenResponse {
@@ -126,6 +129,39 @@ func setTokenAutoGroups(c *gin.Context, token *model.Token, groups []string) boo
 		common.ApiError(c, err)
 		return false
 	}
+	return true
+}
+
+func setTokenModelGroups(c *gin.Context, token *model.Token, groups map[string]string) bool {
+	if len(groups) == 0 {
+		token.ModelGroups = ""
+		return true
+	}
+	savedGroups, err := token.GetModelGroups()
+	if err != nil {
+		common.ApiError(c, err)
+		return false
+	}
+	userGroup, err := getTokenRequestUserGroup(c)
+	if err != nil {
+		common.ApiError(c, err)
+		return false
+	}
+	for family, group := range groups {
+		if savedGroup, ok := savedGroups[family]; ok && savedGroup == group {
+			continue
+		}
+		if !service.IsSelectableModelGroup(userGroup, family, group) {
+			common.ApiErrorT(c, "Select a group")
+			return false
+		}
+	}
+	data, err := common.Marshal(groups)
+	if err != nil {
+		common.ApiError(c, err)
+		return false
+	}
+	token.ModelGroups = string(data)
 	return true
 }
 
@@ -355,6 +391,9 @@ func AddToken(c *gin.Context) {
 		token.CrossGroupRetry = false
 		_ = token.SetAutoGroups(nil)
 	}
+	if !setTokenModelGroups(c, &token, request.ModelGroups) {
+		return
+	}
 	key, err := common.GenerateKey()
 	if err != nil {
 		common.ApiErrorT(c, "Failed to generate token")
@@ -376,6 +415,7 @@ func AddToken(c *gin.Context) {
 		Group:              token.Group,
 		CrossGroupRetry:    token.CrossGroupRetry,
 		AutoGroups:         token.AutoGroups,
+		ModelGroups:        token.ModelGroups,
 	}
 	cleanToken.AllowUserQuotaQuery = request.AllowUserQuotaQuery == nil || *request.AllowUserQuotaQuery
 	err = cleanToken.Insert()
@@ -449,6 +489,7 @@ func UpdateToken(c *gin.Context) {
 	}
 	params["name"] = cleanToken.Name
 	previous := *cleanToken
+	var updatedFields []string
 	if token.Status == common.TokenStatusEnabled {
 		if cleanToken.Status == common.TokenStatusExpired && cleanToken.ExpiredTime <= common.GetTimestamp() && cleanToken.ExpiredTime != -1 {
 			common.ApiErrorT(c, "Token has expired and cannot be enabled. Please modify the expiration time or set it to never expire")
@@ -483,8 +524,14 @@ func UpdateToken(c *gin.Context) {
 				return
 			}
 		}
+		if request.ModelGroups != nil {
+			if !setTokenModelGroups(c, cleanToken, request.ModelGroups) {
+				return
+			}
+			updatedFields = append(updatedFields, "model_groups")
+		}
 	}
-	err = cleanToken.Update()
+	err = cleanToken.Update(updatedFields...)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -510,6 +557,7 @@ func UpdateToken(c *gin.Context) {
 			{"group", previous.Group != cleanToken.Group},
 			{"cross_group_retry", previous.CrossGroupRetry != cleanToken.CrossGroupRetry},
 			{"auto_groups", previous.AutoGroups != cleanToken.AutoGroups},
+			{"model_groups", previous.ModelGroups != cleanToken.ModelGroups},
 		} {
 			if field.changed {
 				changedFields = append(changedFields, field.name)

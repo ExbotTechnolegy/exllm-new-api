@@ -88,12 +88,10 @@ import {
   transformApiKeyToFormDefaults,
 } from '../lib'
 import type { ApiKey } from '../types'
-import {
-  ApiKeyGroupCombobox,
-  type ApiKeyGroupOption,
-} from './api-key-group-combobox'
+import { ApiKeyGroupCombobox } from './api-key-group-combobox'
 import { useApiKeys } from './api-keys-provider'
 import { AutoGroupOrderEditor } from './auto-group-order-editor'
+import { ModelGroupBindings } from './model-group-bindings'
 
 type ApiKeyMutateDrawerProps = {
   open: boolean
@@ -165,13 +163,14 @@ export function ApiKeysMutateDrawer({
   })
 
   const models = modelsData?.data || []
-  const groups = useMemo<ApiKeyGroupOption[]>(
+  const groups = useMemo(
     () =>
       Object.entries(groupsData?.data || {}).map(([key, info]) => ({
         value: key,
         label: key,
         desc: info.desc ? translateServerText(t, info.desc) : key,
         ratio: info.ratio,
+        family: info.model_family,
       })),
     [groupsData, t]
   )
@@ -294,6 +293,9 @@ export function ApiKeysMutateDrawer({
     setIsSubmitting(true)
     try {
       const basePayload = transformFormDataToPayload(data)
+      if (isUpdate && !form.getFieldState('model_groups').isDirty) {
+        delete basePayload.model_groups
+      }
 
       if (isUpdate && currentRow) {
         const result = await updateApiKey({
@@ -422,7 +424,7 @@ export function ApiKeysMutateDrawer({
                 name='group'
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>{t('Group')}</FormLabel>
+                    <FormLabel>{t('Primary group')}</FormLabel>
                     <FormControl>
                       <ApiKeyGroupCombobox
                         options={groups}
@@ -447,6 +449,17 @@ export function ApiKeysMutateDrawer({
                 )}
               />
 
+              <FormField
+                control={form.control}
+                name='model_groups'
+                render={({ field }) => (
+                  <ModelGroupBindings
+                    groups={groups}
+                    value={field.value ?? {}}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
               {selectedGroup === 'auto' && (
                 <FormField
                   control={form.control}

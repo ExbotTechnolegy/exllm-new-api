@@ -51,7 +51,8 @@ func Distribute() func(c *gin.Context) {
 			return
 		}
 		_, pinned, _ := constraints.ResolvedPin()
-		if !pinned {
+		_, hasBindings := common.GetContextKey(c, constant.ContextKeyTokenModelGroups)
+		if !pinned || (hasBindings && shouldSelectChannel) {
 			// Select a channel for the user
 			// check token model mapping
 			modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
@@ -98,10 +99,16 @@ func Distribute() func(c *gin.Context) {
 			}
 		}
 		if pinned || shouldSelectChannel {
+			if shouldSelectChannel && !resolveRelayModelGroup(c, modelRequest.Model) {
+				return
+			}
 			usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
 			var selectErr *service.ChannelSelectError
 			if value, exists := c.Get(contextKeyTaskPluginEndpointSelection); exists && !pinned {
-				if selected, ok := value.(taskPluginEndpointSelection); ok && selected.Model == modelRequest.Model && selected.Channel != nil && selected.Channel.Status == common.ChannelStatusEnabled {
+				if selected, ok := value.(taskPluginEndpointSelection); ok && selected.Model == modelRequest.Model &&
+					selected.Channel != nil && selected.Channel.Status == common.ChannelStatusEnabled &&
+					(common.GetContextKeyString(c, constant.ContextKeyBoundModelGroup) == "" ||
+						model.IsChannelEnabledForGroupModel(usingGroup, modelRequest.Model, selected.Channel.Id)) {
 					if matches, _ := model.ChannelSatisfiesFilters(selected.Channel, modelRequest.Model, constraints.Filters); matches {
 						channel = selected.Channel
 					}
@@ -137,6 +144,15 @@ func Distribute() func(c *gin.Context) {
 			service.RecordChannelAffinity(c, channel.Id)
 		}
 	}
+}
+
+func resolveRelayModelGroup(c *gin.Context, modelName string) bool {
+	if err := service.ResolveTokenModelGroup(c, modelName); err != nil {
+		logger.LogWarn(c, common.LogText("failed to resolve token model group: %v", err))
+		abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel))
+		return false
+	}
+	return true
 }
 
 // noAvailableChannelMessage explains a 503 for a task-plugin-claimed model.

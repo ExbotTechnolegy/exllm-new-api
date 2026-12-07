@@ -60,7 +60,10 @@ export async function getUserModels(): Promise<{
 export async function getUserGroups(purpose?: 'new_key'): Promise<{
   success: boolean
   message?: string
-  data?: Record<string, { desc: string; ratio: number | string }>
+  data?: Record<
+    string,
+    { desc: string; ratio: number | string; model_family?: string }
+  >
 }> {
   const res = await api.get(
     purpose ? '/api/user/self/groups?purpose=new_key' : '/api/user/self/groups'

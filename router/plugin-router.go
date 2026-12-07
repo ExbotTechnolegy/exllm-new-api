@@ -106,6 +106,7 @@ func newPluginGenerationBuilder(staticRoutes []gin.RouteInfo, trustedProxies []s
 }
 
 func productionPluginRouteHandlers(generation *jsplugin.RoutingGeneration, group jsplugin.RouteGroup) []gin.HandlerFunc {
+	earlyLimit, bindingLimit := middleware.PluginModelRequestRateLimit()
 	binding := group.Bindings[0]
 	keys := make([]string, 0, len(group.Bindings))
 	for _, candidate := range group.Bindings {
@@ -150,8 +151,9 @@ func productionPluginRouteHandlers(generation *jsplugin.RoutingGeneration, group
 		middleware.NativeRouteCredential(keys...),
 		middleware.TokenAuth(),
 		middleware.SystemPerformanceCheck(),
-		middleware.ModelRequestRateLimit(),
+		earlyLimit,
 		middleware.PrepareTaskPluginRoute(),
+		bindingLimit,
 		middleware.Distribute(),
 		controller.RelayTask,
 	}

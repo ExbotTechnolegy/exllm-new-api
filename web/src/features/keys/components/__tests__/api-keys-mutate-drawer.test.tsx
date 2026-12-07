@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { ApiKey } from '../../types'
@@ -64,7 +65,7 @@ function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
             data: {
               auto: { desc: 'Automatic routing', ratio: 'auto' },
               default: { desc: 'Standard access', ratio: 1 },
-              vip: { desc: 'Priority access', ratio: 2 },
+              vip: { desc: 'Priority access', ratio: 2, model_family: 'codex' },
             },
           },
         }
@@ -87,7 +88,7 @@ function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
   }
 }
 
-async function renderCreateDrawer(): Promise<void> {
+async function renderDrawer(currentRow?: ApiKey): Promise<void> {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -109,7 +110,7 @@ async function renderCreateDrawer(): Promise<void> {
       data: {
         auto: { desc: 'Automatic routing', ratio: 'auto' },
         default: { desc: 'Standard access', ratio: 1 },
-        vip: { desc: 'Priority access', ratio: 2 },
+        vip: { desc: 'Priority access', ratio: 2, model_family: 'codex' },
       },
     },
     { updatedAt: freshAt }
@@ -128,7 +129,11 @@ async function renderCreateDrawer(): Promise<void> {
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
         <ApiKeysProvider>
-          <ApiKeysMutateDrawer open onOpenChange={() => undefined} />
+          <ApiKeysMutateDrawer
+            currentRow={currentRow}
+            open
+            onOpenChange={() => undefined}
+          />
         </ApiKeysProvider>
       </I18nextProvider>
     </QueryClientProvider>
@@ -155,7 +160,7 @@ function findButton(text: string, required = true): HTMLButtonElement | null {
 }
 
 function getControlByLabel(labelText: 'Name' | 'Quantity'): HTMLInputElement
-function getControlByLabel(labelText: 'Group'): HTMLButtonElement
+function getControlByLabel(labelText: 'Primary group'): HTMLButtonElement
 function getControlByLabel(labelText: 'Auto group order'): HTMLElement
 function getControlByLabel(labelText: string): HTMLElement {
   const label = [...document.querySelectorAll<HTMLLabelElement>('label')].find(
@@ -210,9 +215,9 @@ describe('API keys mutate drawer Auto group integration', () => {
   test('inherits the root Auto order and sends an empty override for every batch-created key', async () => {
     const createdPayloads: Array<Record<string, unknown>> = []
     installApiFixtures(createdPayloads)
-    await renderCreateDrawer()
+    await renderDrawer()
 
-    const groupTrigger = getControlByLabel('Group')
+    const groupTrigger = getControlByLabel('Primary group')
     expect(groupTrigger.textContent?.includes('auto')).toBe(true)
     expect(
       document.body.textContent?.includes(
@@ -243,7 +248,7 @@ describe('API keys mutate drawer Auto group integration', () => {
   test('preserves an unsaved custom order and mode after Auto to ordinary to Auto changes', async () => {
     const createdPayloads: Array<Record<string, unknown>> = []
     installApiFixtures(createdPayloads)
-    await renderCreateDrawer()
+    await renderDrawer()
 
     const autoOrderControl = getControlByLabel('Auto group order')
     const addGroupTrigger = autoOrderControl.querySelector<HTMLButtonElement>(
@@ -262,7 +267,7 @@ describe('API keys mutate drawer Auto group integration', () => {
     )
     expect(findButton('Restore global Auto', true).disabled).toBe(false)
 
-    const groupTrigger = getControlByLabel('Group')
+    const groupTrigger = getControlByLabel('Primary group')
     selectComboboxOption(groupTrigger, 'Standard access')
     expect(document.querySelector('button[aria-label="Remove vip"]')).toBe(null)
     selectComboboxOption(groupTrigger, 'Automatic routing')
@@ -389,7 +394,7 @@ describe('API key expiry across editing sessions', () => {
     async (action) => {
       const payloads: Array<Record<string, unknown>> = []
       installApiFixtures(payloads)
-      await renderCreateDrawer()
+      await renderDrawer()
       changeInput(getControlByLabel('Name'), 'no-expiry')
       fireEvent.click(screen.getByRole('button', { name: '1 Month' }))
       expect(screen.getByLabelText('Time')).toBeEnabled()
@@ -409,7 +414,7 @@ describe('API keys mutate drawer user quota query switch', () => {
   test('sends false for a new key after the switch, which starts on, is turned off', async () => {
     const createdPayloads: Array<Record<string, unknown>> = []
     installApiFixtures(createdPayloads)
-    await renderCreateDrawer()
+    await renderDrawer()
 
     fireEvent.click(findButton('Advanced Settings', true))
     const quotaQuerySwitch = await screen.findByRole('switch', {
@@ -424,4 +429,84 @@ describe('API keys mutate drawer user quota query switch', () => {
     await waitFor(() => expect(createdPayloads).toHaveLength(1))
     expect(createdPayloads[0]?.allow_user_quota_query).toBe(false)
   })
+})
+
+describe('model pricing group bindings', () => {
+  test('creates a Codex binding alongside the primary group and hides unavailable families', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderDrawer()
+    expect(screen.queryByText('Claude (Anthropic)')).not.toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(screen.getByLabelText('Codex (OpenAI)'))
+    await user.click(
+      await screen.findByRole('option', { name: /Priority access/ })
+    )
+    changeInput(getControlByLabel('Name'), 'models')
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]).toMatchObject({
+      group: 'auto',
+      model_groups: { codex: 'vip' },
+    })
+  })
+
+  test.each([true, false])(
+    'keeps a hidden binding while clearing another, or sends an empty map after clearing both (clear all: %s)',
+    async (clearAll) => {
+      installApiFixtures([])
+      const key: ApiKey = {
+        id: 3,
+        name: 'saved',
+        key: '',
+        status: 1,
+        remain_quota: 0,
+        used_quota: 0,
+        unlimited_quota: true,
+        expired_time: -1,
+        created_time: 1,
+        accessed_time: 0,
+        group: 'default',
+        model_groups: { codex: 'vip', claude: 'legacy-group' },
+        auto_groups: null,
+        cross_group_retry: false,
+        model_limits_enabled: false,
+        model_limits: '',
+        allow_ips: '',
+        allow_user_quota_query: true,
+      }
+      const get = apiClient.get
+      apiClient.get = (url) =>
+        url === '/api/token/3'
+          ? Promise.resolve({ data: { success: true, data: key } })
+          : get(url)
+      const put = vi
+        .spyOn(api, 'put')
+        .mockResolvedValue({ data: { success: true } })
+      await renderDrawer(key)
+      expect(screen.getByLabelText('Claude (Anthropic)')).toHaveTextContent(
+        'legacy-group'
+      )
+      const user = userEvent.setup()
+      for (const label of clearAll
+        ? ['Codex (OpenAI)', 'Claude (Anthropic)']
+        : ['Codex (OpenAI)']) {
+        await user.click(screen.getByLabelText(label))
+        await user.click(
+          await screen.findByRole('option', { name: 'Not bound' })
+        )
+      }
+      fireEvent.click(findButton('Save changes', true))
+      await waitFor(() =>
+        expect(put).toHaveBeenCalledWith(
+          '/api/token/',
+          expect.objectContaining({
+            id: 3,
+            group: 'default',
+            model_groups: clearAll ? {} : { claude: 'legacy-group' },
+          })
+        )
+      )
+    }
+  )
 })
