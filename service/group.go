@@ -1,6 +1,7 @@
 package service
 
 import (
+	"os"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -10,6 +11,21 @@ import (
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
+
+// IsPublishedGroup controls catalogue and new-key availability. Existing
+// token authentication and Auto routing use their original group permissions.
+func IsPublishedGroup(group string) bool {
+	published := strings.TrimSpace(os.Getenv("EXAI_PUBLISHED_GROUPS"))
+	if published == "" {
+		return true
+	}
+	for name := range strings.SplitSeq(published, ",") {
+		if strings.TrimSpace(name) == group && group != "" {
+			return true
+		}
+	}
+	return false
+}
 
 func GetUserUsableGroups(userGroup string) map[string]string {
 	groupsCopy := setting.GetUserUsableGroupsCopy()

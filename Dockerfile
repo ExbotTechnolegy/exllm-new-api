@@ -42,6 +42,7 @@ WORKDIR /data
 ENTRYPOINT ["/new-api"]
 
 FROM runtime AS product-artifact
+ENV EXAI_PUBLISHED_GROUPS=codex-plus,codex-svip,claude-max-code,chatgpt-image,gemini-image,deepseek
 COPY --from=product_binary /new-api /new-api
 COPY exllm-site/ /exllm-site/
 COPY --from=product_binary /landing.html /exllm-site/landing/public.html

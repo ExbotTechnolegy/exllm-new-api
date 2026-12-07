@@ -2,6 +2,7 @@ package controller
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
@@ -27,7 +28,7 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 		// The pricing cache is shared by all viewers.
 		groups := make([]string, 0, len(item.EnableGroup))
 		for _, group := range item.EnableGroup {
-			if _, ok := usableGroup[group]; ok || group == "all" {
+			if _, ok := usableGroup[group]; ok || (group == "all" && service.IsPublishedGroup(group)) {
 				groups = append(groups, group)
 			}
 		}
@@ -42,7 +43,15 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroup := service.GetUserUsableGroups(userGroup)
+	for group := range usableGroup {
+		if !service.IsPublishedGroup(group) {
+			delete(usableGroup, group)
+		}
+	}
 	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
+	autoGroups := slices.DeleteFunc(service.GetUserAutoGroup(userGroup), func(group string) bool {
+		return !service.IsPublishedGroup(group)
+	})
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	for group := range groupRatio {
 		if _, ok := usableGroup[group]; !ok {
@@ -63,7 +72,7 @@ func GetPricing(c *gin.Context) {
 		"group_ratio":        groupRatio,
 		"usable_group":       usableGroup,
 		"supported_endpoint": model.GetSupportedEndpointMap(),
-		"auto_groups":        service.GetUserAutoGroup(userGroup),
+		"auto_groups":        autoGroups,
 		"model_order":        service.BuildModelSquareOrder(pricing),
 		"pricing_version":    "a42d372ccf0b5dd13ecf71203521f9d2",
 	})

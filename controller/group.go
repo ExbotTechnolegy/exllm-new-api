@@ -29,6 +29,13 @@ func GetUserGroups(c *gin.Context) {
 	userId := c.GetInt("id")
 	userGroup, _ = model.GetUserGroup(userId, false)
 	userUsableGroups := service.GetUserUsableGroups(userGroup)
+	if c.Query("purpose") == "new_key" {
+		for groupName := range userUsableGroups {
+			if !service.IsPublishedGroup(groupName) {
+				delete(userUsableGroups, groupName)
+			}
+		}
+	}
 	for groupName, _ := range ratio_setting.GetGroupRatioCopy() {
 		// UserUsableGroups contains the groups that the user can use
 		if desc, ok := userUsableGroups[groupName]; ok {

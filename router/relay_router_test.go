@@ -9,14 +9,76 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/plugins"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestPublishedGroupsPreserveExistingTokens(t *testing.T) {
+	t.Setenv("EXAI_PUBLISHED_GROUPS", "codex-plus")
+	require.NoError(t, i18n.Init())
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Model{}, &model.Vendor{}, &model.UserSession{}))
+	oldGroups, oldRatios := setting.UserUsableGroups2JSONString(), ratio_setting.GroupRatio2JSONString()
+	oldPrices := ratio_setting.ModelPrice2JSONString()
+	t.Cleanup(func() {
+		_ = setting.UpdateUserUsableGroupsByJSONString(oldGroups)
+		_ = ratio_setting.UpdateGroupRatioByJSONString(oldRatios)
+		_ = ratio_setting.UpdateModelPriceByJSONString(oldPrices)
+		model.InvalidatePricingCache()
+	})
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"codex-plus":"Plus","grok":"Grok"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"codex-plus":0.2,"grok":0.1}`))
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-4o":1,"grok-3":1}`))
+	for group, name := range map[string]string{"codex-plus": "gpt-4o", "grok": "grok-3"} {
+		channel := model.Channel{Name: group, Group: group, Models: name, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled}
+		require.NoError(t, channel.Insert())
+	}
+	model.InvalidatePricingCache()
+	user := model.User{Username: "publication-test", Group: "grok", Status: common.UserStatusEnabled, AuthVersion: 1, Quota: 100}
+	require.NoError(t, model.DB.Create(&user).Error)
+	session, err := service.CreateLoginSession(user.Id, "password", "", "")
+	require.NoError(t, err)
+	oldKey := model.Token{UserId: user.Id, Key: "grouppublicationtestkey", Group: "grok", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}
+	require.NoError(t, model.DB.Create(&oldKey).Error)
+
+	router := gin.New()
+	SetApiRouter(router)
+	SetRelayRouter(router)
+	call := func(method, path, token, body string) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		return response.Body.String()
+	}
+	prices := call(http.MethodGet, "/api/pricing", "", "")
+	require.Contains(t, prices, "codex-plus")
+	require.NotContains(t, prices, `"grok"`)
+	require.NotContains(t, prices, `"model_name":"grok-3"`)
+
+	options := call(http.MethodGet, "/api/user/self/groups?purpose=new_key", session.AccessToken, "")
+	require.Contains(t, options, "codex-plus")
+	require.NotContains(t, options, `"grok"`)
+	require.Contains(t, call(http.MethodGet, "/api/user/self/groups", session.AccessToken, ""), `"grok"`)
+	require.Contains(t, call(http.MethodPost, "/api/token/", session.AccessToken, `{"name":"blocked","group":"grok","unlimited_quota":true}`), `"success":false`)
+	require.Contains(t, call(http.MethodPost, "/api/token/", session.AccessToken, `{"name":"default blocked","unlimited_quota":true}`), `"success":false`)
+	require.Contains(t, call(http.MethodPost, "/api/token/", session.AccessToken, `{"name":"published","group":"codex-plus","unlimited_quota":true}`), `"success":true`)
+	require.Contains(t, call(http.MethodGet, "/v1/models", oldKey.Key, ""), `"id":"grok-3"`)
+}
 
 func TestListModelsSupportsOpenAIAndGeminiAuthentication(t *testing.T) {
 	setupRelayRouterTestDB(t)

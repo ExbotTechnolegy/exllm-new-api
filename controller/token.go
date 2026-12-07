@@ -304,6 +304,20 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	token := request.Token
+	if !service.IsPublishedGroup(token.Group) {
+		group := token.Group
+		if group == "" {
+			group, err = getTokenRequestUserGroup(c)
+			if err != nil {
+				common.ApiError(c, err)
+				return
+			}
+		}
+		if !service.IsPublishedGroup(group) {
+			common.ApiErrorT(c, "Select a group")
+			return
+		}
+	}
 	if len(token.Name) > 50 {
 		common.ApiErrorT(c, "Token name is too long")
 		return

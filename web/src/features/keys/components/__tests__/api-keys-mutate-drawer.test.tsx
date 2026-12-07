@@ -57,6 +57,7 @@ function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
       case '/api/user/models':
         return { data: { success: true, data: [] } }
       case '/api/user/self/groups':
+      case '/api/user/self/groups?purpose=new_key':
         return {
           data: {
             success: true,

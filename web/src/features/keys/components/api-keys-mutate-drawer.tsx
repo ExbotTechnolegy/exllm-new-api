@@ -132,8 +132,11 @@ export function ApiKeysMutateDrawer({
     isFetched: groupsFetched,
     isFetching: groupsFetching,
   } = useQuery({
-    queryKey: ['user-groups'],
-    queryFn: async () => requireServerSuccess(await getUserGroups()),
+    queryKey: isUpdate ? ['user-groups'] : ['user-groups', 'new-key'],
+    queryFn: async () =>
+      requireServerSuccess(
+        await getUserGroups(isUpdate ? undefined : 'new_key')
+      ),
     enabled: open,
     staleTime: 0,
   })
