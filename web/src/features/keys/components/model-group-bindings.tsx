@@ -33,6 +33,7 @@ const families = [
   ['codex', 'Codex (OpenAI)'],
   ['gpt-image', 'GPT Image (OpenAI)'],
   ['claude', 'Claude (Anthropic)'],
+  ['gemini', 'Gemini'],
   ['gemini-image', 'Gemini Image (Google)'],
   ['deepseek', 'DeepSeek'],
 ] as const

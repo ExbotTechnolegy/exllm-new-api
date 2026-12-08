@@ -23,6 +23,8 @@ func ModelGroupFamily(group string) string {
 		return "gpt-image"
 	case "claude-max-code", "claude-aws":
 		return "claude"
+	case "gemini":
+		return "gemini"
 	case "gemini-image":
 		return "gemini-image"
 	case "deepseek":
