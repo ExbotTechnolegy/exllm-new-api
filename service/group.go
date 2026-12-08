@@ -21,7 +21,7 @@ func ModelGroupFamily(group string) string {
 		return "codex"
 	case "chatgpt-image":
 		return "gpt-image"
-	case "claude-max-code":
+	case "claude-max-code", "claude-aws":
 		return "claude"
 	case "gemini-image":
 		return "gemini-image"
