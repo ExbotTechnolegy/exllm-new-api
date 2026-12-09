@@ -16,7 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
@@ -432,13 +439,16 @@ describe('API keys mutate drawer user quota query switch', () => {
 })
 
 describe('model pricing group bindings', () => {
-  test('creates a Codex binding alongside the primary group and hides unavailable families', async () => {
+  test('places Codex under OpenAI, hides unavailable vendors, and saves the selected binding', async () => {
     const payloads: Array<Record<string, unknown>> = []
     installApiFixtures(payloads)
     await renderDrawer()
-    expect(screen.queryByText('Claude (Anthropic)')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('group', { name: 'Anthropic' })
+    ).not.toBeInTheDocument()
+    const openAI = within(screen.getByRole('group', { name: 'OpenAI' }))
     const user = userEvent.setup()
-    await user.click(screen.getByLabelText('Codex (OpenAI)'))
+    await user.click(openAI.getByLabelText('Codex (OpenAI)'))
     await user.click(
       await screen.findByRole('option', { name: /Priority access/ })
     )
