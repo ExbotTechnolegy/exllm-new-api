@@ -91,7 +91,6 @@ import type { ApiKey } from '../types'
 import { ApiKeyGroupCombobox } from './api-key-group-combobox'
 import { useApiKeys } from './api-keys-provider'
 import { AutoGroupOrderEditor } from './auto-group-order-editor'
-import { ModelGroupBindings } from './model-group-bindings'
 
 type ApiKeyMutateDrawerProps = {
   open: boolean
@@ -293,9 +292,6 @@ export function ApiKeysMutateDrawer({
     setIsSubmitting(true)
     try {
       const basePayload = transformFormDataToPayload(data)
-      if (isUpdate && !form.getFieldState('model_groups').isDirty) {
-        delete basePayload.model_groups
-      }
 
       if (isUpdate && currentRow) {
         const result = await updateApiKey({
@@ -449,17 +445,6 @@ export function ApiKeysMutateDrawer({
                 )}
               />
 
-              <FormField
-                control={form.control}
-                name='model_groups'
-                render={({ field }) => (
-                  <ModelGroupBindings
-                    groups={groups}
-                    value={field.value ?? {}}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
               {selectedGroup === 'auto' && (
                 <FormField
                   control={form.control}

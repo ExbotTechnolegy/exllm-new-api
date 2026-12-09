@@ -48,6 +48,16 @@ export type ApiKeyGroupOption = {
   label: string
   desc?: string
   ratio?: number | string
+  family?: string
+}
+
+const vendorByFamily: Partial<Record<string, string>> = {
+  codex: 'OpenAI',
+  'gpt-image': 'OpenAI',
+  claude: 'Anthropic',
+  gemini: 'Google',
+  'gemini-image': 'Google',
+  deepseek: 'DeepSeek',
 }
 
 type ApiKeyGroupComboboxProps = {
@@ -72,19 +82,30 @@ export function ApiKeyGroupCombobox({
   const selectedOption = options.find((option) => option.value === value)
   const isAutoSelected = selectedOption?.value === 'auto'
 
-  const filteredOptions = useMemo(() => {
+  const sections = useMemo(() => {
     const search = searchValue.trim().toLowerCase()
-    if (!search) return options
-
-    return options.filter((option) => {
+    const hasVendors = options.some(
+      (option) => option.family && vendorByFamily[option.family]
+    )
+    const grouped = new Map<string, ApiKeyGroupOption[]>([['', []]])
+    for (const option of options) {
+      const vendor = vendorByFamily[option.family ?? '']
       const ratioText = String(option.ratio ?? '').toLowerCase()
-      return (
+      const matches =
         option.value.toLowerCase().includes(search) ||
         option.label.toLowerCase().includes(search) ||
         option.desc?.toLowerCase().includes(search) ||
+        vendor?.toLowerCase().includes(search) ||
         ratioText.includes(search)
-      )
-    })
+      if (!matches) continue
+
+      const section =
+        option.value === 'auto' || !hasVendors ? '' : (vendor ?? 'other')
+      const items = grouped.get(section)
+      if (items) items.push(option)
+      else grouped.set(section, [option])
+    }
+    return [...grouped].filter(([, items]) => items.length > 0)
   }, [options, searchValue])
 
   const handleSelect = (selectedValue: string) => {
@@ -156,56 +177,65 @@ export function ApiKeyGroupCombobox({
           />
           <CommandList className='max-h-[360px]'>
             <CommandEmpty>{t('No group found.')}</CommandEmpty>
-            <CommandGroup>
-              {filteredOptions.map((option) => {
-                const isAutoOption = option.value === 'auto'
+            {sections.map(([section, items]) => (
+              <CommandGroup
+                key={section}
+                heading={
+                  section === 'other' ? t('Other') : section || undefined
+                }
+              >
+                {items.map((option) => {
+                  const isAutoOption = option.value === 'auto'
 
-                return (
-                  <CommandItem
-                    key={option.value}
-                    value={option.value}
-                    data-auto-group-effect={isAutoOption ? 'option' : undefined}
-                    onSelect={() => handleSelect(option.value)}
-                    className={cn(
-                      'data-[selected=true]:bg-muted items-start gap-3 rounded-lg px-3 py-3 transition-colors',
-                      isAutoOption &&
-                        cn(
-                          AUTO_GROUP_FRAME_CLASS_NAME,
-                          'border-primary/35 data-[selected=true]:border-primary/55'
-                        )
-                    )}
-                  >
-                    {isAutoOption && (
-                      <AutoGroupFlowBorder
+                  return (
+                    <CommandItem
+                      key={option.value}
+                      value={option.value}
+                      data-auto-group-effect={
+                        isAutoOption ? 'option' : undefined
+                      }
+                      onSelect={() => handleSelect(option.value)}
+                      className={cn(
+                        'data-[selected=true]:bg-muted items-start gap-3 rounded-lg px-3 py-3 transition-colors',
+                        isAutoOption &&
+                          cn(
+                            AUTO_GROUP_FRAME_CLASS_NAME,
+                            'border-primary/35 data-[selected=true]:border-primary/55'
+                          )
+                      )}
+                    >
+                      {isAutoOption && (
+                        <AutoGroupFlowBorder
+                          shouldReduceMotion={shouldReduceMotion}
+                        />
+                      )}
+                      <Check
+                        aria-hidden='true'
+                        className={cn(
+                          'mt-0.5 size-4',
+                          value === option.value ? 'opacity-100' : 'opacity-0'
+                        )}
+                      />
+                      <span className='min-w-0 flex-1'>
+                        <span className='block truncate font-medium'>
+                          {option.label}
+                        </span>
+                        {option.desc && (
+                          <span className='text-muted-foreground block truncate text-xs'>
+                            {option.desc}
+                          </span>
+                        )}
+                      </span>
+                      <GroupRatioBadge
+                        ratio={option.ratio}
+                        isAuto={isAutoOption}
                         shouldReduceMotion={shouldReduceMotion}
                       />
-                    )}
-                    <Check
-                      aria-hidden='true'
-                      className={cn(
-                        'mt-0.5 size-4',
-                        value === option.value ? 'opacity-100' : 'opacity-0'
-                      )}
-                    />
-                    <span className='min-w-0 flex-1'>
-                      <span className='block truncate font-medium'>
-                        {option.label}
-                      </span>
-                      {option.desc && (
-                        <span className='text-muted-foreground block truncate text-xs'>
-                          {option.desc}
-                        </span>
-                      )}
-                    </span>
-                    <GroupRatioBadge
-                      ratio={option.ratio}
-                      isAuto={isAutoOption}
-                      shouldReduceMotion={shouldReduceMotion}
-                    />
-                  </CommandItem>
-                )
-              })}
-            </CommandGroup>
+                    </CommandItem>
+                  )
+                })}
+              </CommandGroup>
+            ))}
           </CommandList>
         </Command>
       </PopoverContent>

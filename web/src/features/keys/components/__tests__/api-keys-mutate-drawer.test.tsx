@@ -16,15 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { ApiKey } from '../../types'
@@ -438,85 +430,68 @@ describe('API keys mutate drawer user quota query switch', () => {
   })
 })
 
-describe('model pricing group bindings', () => {
-  test('places Codex under OpenAI, hides unavailable vendors, and saves the selected binding', async () => {
+describe('API Key primary group', () => {
+  test('finds a primary group by vendor and saves only that group', async () => {
     const payloads: Array<Record<string, unknown>> = []
     installApiFixtures(payloads)
     await renderDrawer()
-    expect(
-      screen.queryByRole('group', { name: 'Anthropic' })
-    ).not.toBeInTheDocument()
-    const openAI = within(screen.getByRole('group', { name: 'OpenAI' }))
-    const user = userEvent.setup()
-    await user.click(openAI.getByLabelText('Codex (OpenAI)'))
-    await user.click(
-      await screen.findByRole('option', { name: /Priority access/ })
-    )
-    changeInput(getControlByLabel('Name'), 'models')
-    fireEvent.click(findButton('Save changes', true))
-    await waitFor(() => expect(payloads).toHaveLength(1))
-    expect(payloads[0]).toMatchObject({
-      group: 'auto',
-      model_groups: { codex: 'vip' },
+
+    expect(screen.getByText('Primary group')).toBeInTheDocument()
+    expect(screen.queryByText('Model pricing groups')).not.toBeInTheDocument()
+    fireEvent.click(getControlByLabel('Primary group'))
+    fireEvent.change(screen.getByPlaceholderText('Search...'), {
+      target: { value: 'OpenAI' },
     })
+    expect(screen.getByText('OpenAI')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('option', { name: /Standard access/ })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('option', { name: /Priority access/ }))
+    changeInput(getControlByLabel('Name'), 'primary only')
+    fireEvent.click(findButton('Save changes', true))
+
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]).toMatchObject({ group: 'vip' })
+    expect(payloads[0]).not.toHaveProperty('model_groups')
   })
 
-  test.each([true, false])(
-    'keeps a hidden binding while clearing another, or sends an empty map after clearing both (clear all: %s)',
-    async (clearAll) => {
-      installApiFixtures([])
-      const key: ApiKey = {
-        id: 3,
-        name: 'saved',
-        key: '',
-        status: 1,
-        remain_quota: 0,
-        used_quota: 0,
-        unlimited_quota: true,
-        expired_time: -1,
-        created_time: 1,
-        accessed_time: 0,
-        group: 'default',
-        model_groups: { codex: 'vip', claude: 'legacy-group' },
-        auto_groups: null,
-        cross_group_retry: false,
-        model_limits_enabled: false,
-        model_limits: '',
-        allow_ips: '',
-        allow_user_quota_query: true,
-      }
-      const get = apiClient.get
-      apiClient.get = (url) =>
-        url === '/api/token/3'
-          ? Promise.resolve({ data: { success: true, data: key } })
-          : get(url)
-      const put = vi
-        .spyOn(api, 'put')
-        .mockResolvedValue({ data: { success: true } })
-      await renderDrawer(key)
-      expect(screen.getByLabelText('Claude (Anthropic)')).toHaveTextContent(
-        'legacy-group'
-      )
-      const user = userEvent.setup()
-      for (const label of clearAll
-        ? ['Codex (OpenAI)', 'Claude (Anthropic)']
-        : ['Codex (OpenAI)']) {
-        await user.click(screen.getByLabelText(label))
-        await user.click(
-          await screen.findByRole('option', { name: 'Not bound' })
-        )
-      }
-      fireEvent.click(findButton('Save changes', true))
-      await waitFor(() =>
-        expect(put).toHaveBeenCalledWith(
-          '/api/token/',
-          expect.objectContaining({
-            id: 3,
-            group: 'default',
-            model_groups: clearAll ? {} : { claude: 'legacy-group' },
-          })
-        )
-      )
+  test('does not overwrite existing model bindings when editing a Key', async () => {
+    installApiFixtures([])
+    const key: ApiKey = {
+      id: 3,
+      name: 'saved',
+      key: '',
+      status: 1,
+      remain_quota: 0,
+      used_quota: 0,
+      unlimited_quota: true,
+      expired_time: -1,
+      created_time: 1,
+      accessed_time: 0,
+      group: 'default',
+      model_groups: { codex: 'vip', claude: 'legacy-group' },
+      auto_groups: null,
+      cross_group_retry: false,
+      model_limits_enabled: false,
+      model_limits: '',
+      allow_ips: '',
+      allow_user_quota_query: true,
     }
-  )
+    const get = apiClient.get
+    apiClient.get = (url) =>
+      url === '/api/token/3'
+        ? Promise.resolve({ data: { success: true, data: key } })
+        : get(url)
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    await renderDrawer(key)
+
+    expect(screen.queryByText('Model pricing groups')).not.toBeInTheDocument()
+    fireEvent.click(findButton('Save changes', true))
+
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    expect(put.mock.calls[0]?.[1]).toMatchObject({ id: 3, group: 'default' })
+    expect(put.mock.calls[0]?.[1]).not.toHaveProperty('model_groups')
+  })
 })

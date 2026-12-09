@@ -154,21 +154,13 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         cell: ({ row }) => {
           const apiKey = row.original
           const group = row.getValue('group') as string
-          const count = Object.keys(apiKey.model_groups ?? {}).length
           return (
-            <div className='grid gap-1'>
-              <ApiKeyGroupCell
-                group={group}
-                ratio={groupRatios[group]}
-                crossGroupRetry={apiKey.cross_group_retry}
-                shouldReduceMotion={shouldReduceMotion}
-              />
-              {count > 0 && (
-                <span className='text-muted-foreground text-xs'>
-                  {t('Bound model groups: {{total}}', { total: count })}
-                </span>
-              )}
-            </div>
+            <ApiKeyGroupCell
+              group={group}
+              ratio={groupRatios[group]}
+              crossGroupRetry={apiKey.cross_group_retry}
+              shouldReduceMotion={shouldReduceMotion}
+            />
           )
         },
         size: 220,
