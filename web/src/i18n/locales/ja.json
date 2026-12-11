@@ -29,6 +29,7 @@
     "Generate image": "画像を生成",
     "Generate one image for an estimated {{price}}?": "見積額 {{price}} で画像を 1 枚生成しますか？",
     "Generating…": "生成中…",
+    "Image Logs": "画像ログ",
     "Image generation failed. Try again.": "生成に失敗しました。もう一度お試しください。",
     "Image generation is temporarily unavailable": "画像生成は一時的に利用できません",
     "Image generation was declined. Check your balance and model access.": "リクエストが拒否されました。残高とモデルの権限を確認してください。",

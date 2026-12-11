@@ -115,6 +115,11 @@ func verifyImageStudioAttempts(t *testing.T, userID int) {
 	finished, err := attempt.Finish(ctx, true, nextDay)
 	require.NoError(t, err)
 	require.True(t, finished)
+	logPage := common.PageInfo{Page: 1, PageSize: 1}
+	require.NoError(t, model.ListImageStudioLogs(ctx, userID, start.AddDate(0, 0, 6), attempt.ID, &logPage))
+	require.Equal(t, 1, logPage.Total)
+	require.NoError(t, model.ListImageStudioLogs(ctx, userID, start.AddDate(0, 0, 7), attempt.ID, &logPage))
+	require.Zero(t, logPage.Total)
 	remaining, err = model.ImageStudioRemaining(ctx, userID, nextDay)
 	require.NoError(t, err)
 	require.Equal(t, 5, remaining)
@@ -165,8 +170,9 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 			var body struct {
 				Model string
 				N     int
+				Size  string
 			}
-			if err := common.DecodeJson(r.Body, &body); err != nil || body.N != 1 || body.Model != "gpt-image-2" || r.Header.Get("Authorization") != "Bearer mock-openai" {
+			if err := common.DecodeJson(r.Body, &body); err != nil || body.N != 1 || body.Size != "1024x1024" || body.Model != "gpt-image-2" || r.Header.Get("Authorization") != "Bearer mock-openai" {
 				t.Errorf("incorrect OpenAI image request")
 				w.WriteHeader(http.StatusBadRequest)
 				return
@@ -195,7 +201,7 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 			if err != nil || !bytes.Equal(data, pngBytes.Bytes()) ||
 				header.Header.Get("Content-Type") != "image/png" || len(r.MultipartForm.File["image"]) != 1 ||
 				r.FormValue("model") != "gpt-image-2" || r.FormValue("prompt") != "mock picture" ||
-				r.FormValue("n") != "1" || r.Header.Get("Authorization") != "Bearer mock-openai" {
+				r.FormValue("n") != "1" || r.FormValue("size") != "1024x1024" || r.Header.Get("Authorization") != "Bearer mock-openai" {
 				t.Error("incorrect OpenAI image edit request")
 				w.WriteHeader(http.StatusBadRequest)
 				return
@@ -221,6 +227,7 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 				GenerationConfig struct {
 					CandidateCount     int
 					ResponseModalities []string
+					ImageConfig        struct{ ImageSize string }
 				}
 			}
 			if err := common.DecodeJson(r.Body, &body); err != nil ||
@@ -234,6 +241,13 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 				t.Error("incorrect Gemini image prompt")
 				w.WriteHeader(http.StatusBadRequest)
 				return
+			}
+			wantSize := "1K"
+			if len(body.Contents[0].Parts) > 1 {
+				wantSize = "2K"
+			}
+			if body.GenerationConfig.ImageConfig.ImageSize != wantSize {
+				t.Errorf("Gemini image size = %q, want %q", body.GenerationConfig.ImageConfig.ImageSize, wantSize)
 			}
 			if parts := body.Contents[0].Parts; len(parts) > 1 {
 				if len(parts) != 2 || parts[1].InlineData == nil ||
@@ -273,6 +287,9 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 		payload := gin.H{"request_id": id, "prompt": "mock picture", "model": modelName, "group": modelGroup, "mode": mode, "confirmed_quota": quote}
 		if len(references) > 0 {
 			payload["reference_image"] = references[0]
+		}
+		if len(references) > 1 {
+			payload["resolution"] = references[1]["resolution"]
 		}
 		body, err := common.Marshal(payload)
 		require.NoError(t, err)
@@ -339,7 +356,8 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 	id := uuid.NewString()
 	expectImage(post(session.AccessToken, id, false, "free", 0, reference))
 	require.Equal(t, http.StatusConflict, post(session.AccessToken, id, false, "free", 0, reference).Code)
-	expectImage(post(session.AccessToken, uuid.NewString(), true, "free", 0, reference))
+	require.Equal(t, http.StatusBadRequest, post(session.AccessToken, uuid.NewString(), true, "free", 0, reference, gin.H{"resolution": "8K"}).Code)
+	expectImage(post(session.AccessToken, uuid.NewString(), true, "free", 0, reference, gin.H{"resolution": "2K"}))
 	for range 3 {
 		expectImage(post(session.AccessToken, uuid.NewString(), true, "free", 0))
 	}
@@ -359,4 +377,33 @@ func TestImageStudioRelaysWithConsentAndQuota(t *testing.T) {
 	require.EqualValues(t, 2, openaiEdits.Load())
 	require.EqualValues(t, 4, geminiCalls.Load())
 	require.EqualValues(t, 1, geminiEdits.Load())
+
+	otherUser := model.User{Username: "other-studio-user", AffCode: "studioB", Status: common.UserStatusEnabled, Group: "default", Role: common.RoleCommonUser, AuthVersion: 1}
+	require.NoError(t, model.DB.Create(&otherUser).Error)
+	otherSession, err := service.CreateLoginSession(otherUser.Id, "test", "", "")
+	require.NoError(t, err)
+	getLog := func(accessToken string) []model.ImageStudioLog {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/image-studio/logs?task_id="+again, nil)
+		req.Header.Set("Authorization", "Bearer "+accessToken)
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.NotContains(t, rec.Body.String(), "mock picture")
+		var result struct {
+			Data struct {
+				Items []model.ImageStudioLog
+			}
+		}
+		require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &result))
+		return result.Data.Items
+	}
+	items := getLog(session.AccessToken)
+	require.Len(t, items, 1)
+	require.Equal(t, again, items[0].ID)
+	require.Equal(t, "gpt-image-2", items[0].Model)
+	require.Equal(t, "success", items[0].Status)
+	require.NotNil(t, items[0].Quote)
+	require.Equal(t, 70_000, *items[0].Quote)
+	require.Empty(t, getLog(otherSession.AccessToken))
 }

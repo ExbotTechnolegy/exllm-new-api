@@ -52,11 +52,19 @@ var imageStudioModels = map[string][]string{
 }
 
 type imageStudioOption struct {
-	Model string `json:"model"`
-	Group string `json:"group"`
-	Label string `json:"group_label"`
-	Quota int    `json:"quota"`
-	Free  bool   `json:"free"`
+	Model       string   `json:"model"`
+	Group       string   `json:"group"`
+	Label       string   `json:"group_label"`
+	Quota       int      `json:"quota"`
+	Free        bool     `json:"free"`
+	Resolutions []string `json:"resolutions"`
+}
+
+func imageStudioResolutions(group string) []string {
+	if group == "gemini-image" {
+		return []string{"1K", "2K", "4K"}
+	}
+	return []string{"1K"}
 }
 
 func imageStudioOptions(userGroup string) []imageStudioOption {
@@ -82,7 +90,7 @@ func imageStudioOptions(userGroup string) []imageStudioOption {
 			}
 			free := (price.ModelName == "gpt-image-2" && group == "chatgpt-image") ||
 				(price.ModelName == "gemini-3.1-flash-image" && group == "gemini-image")
-			options = append(options, imageStudioOption{price.ModelName, group, label, quota, free})
+			options = append(options, imageStudioOption{price.ModelName, group, label, quota, free, imageStudioResolutions(group)})
 		}
 	}
 	slices.SortFunc(options, func(a, b imageStudioOption) int {
@@ -125,14 +133,33 @@ func GetImageStudio(c *gin.Context) {
 	})
 }
 
+func GetImageStudioLogs(c *gin.Context) {
+	identity, ok := middleware.GetAuthIdentity(c)
+	if !ok || c.GetBool("use_access_token") {
+		imageStudioError(c, http.StatusForbidden, "A dashboard login session is required")
+		return
+	}
+	page := common.GetPageQuery(c)
+	if page.GetPage() < 1 || page.GetPage() > 10000 || page.GetPageSize() < 1 {
+		imageStudioError(c, http.StatusBadRequest, "Invalid page")
+		return
+	}
+	if err := model.ListImageStudioLogs(c.Request.Context(), identity.UserID, time.Now(), strings.TrimSpace(c.Query("task_id")), page); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, page)
+}
+
 type imageStudioRequest struct {
-	ID        string                `json:"request_id"`
-	Model     string                `json:"model"`
-	Group     string                `json:"group"`
-	Prompt    string                `json:"prompt"`
-	Mode      string                `json:"mode"`
-	Quote     int                   `json:"confirmed_quota"`
-	Reference *imageStudioReference `json:"reference_image"`
+	ID         string                `json:"request_id"`
+	Model      string                `json:"model"`
+	Group      string                `json:"group"`
+	Prompt     string                `json:"prompt"`
+	Mode       string                `json:"mode"`
+	Resolution string                `json:"resolution"`
+	Quote      int                   `json:"confirmed_quota"`
+	Reference  *imageStudioReference `json:"reference_image"`
 }
 
 type imageStudioReference struct {
@@ -141,6 +168,12 @@ type imageStudioReference struct {
 }
 
 func (r imageStudioRequest) relayPayload() (path, contentType string, body []byte, err error) {
+	if r.Resolution == "" {
+		r.Resolution = "1K"
+	}
+	if !slices.Contains(imageStudioResolutions(r.Group), r.Resolution) {
+		return "", "", nil, errors.New("unsupported image resolution")
+	}
 	var reference []byte
 	if r.Reference != nil {
 		if len(r.Reference.Data) > imageStudioMaxBase64 || strings.ContainsAny(r.Reference.Data, "\r\n") {
@@ -163,20 +196,24 @@ func (r imageStudioRequest) relayPayload() (path, contentType string, body []byt
 				MimeType: r.Reference.MIMEType, Data: r.Reference.Data,
 			}})
 		}
+		imageConfig, err := common.Marshal(gin.H{"imageSize": r.Resolution})
+		if err != nil {
+			return "", "", nil, err
+		}
 		body, err := common.Marshal(dto.GeminiChatRequest{
 			Contents:         []dto.GeminiChatContent{{Role: "user", Parts: parts}},
-			GenerationConfig: dto.GeminiChatGenerationConfig{CandidateCount: &count, ResponseModalities: []string{"IMAGE"}},
+			GenerationConfig: dto.GeminiChatGenerationConfig{CandidateCount: &count, ResponseModalities: []string{"IMAGE"}, ImageConfig: imageConfig},
 		})
 		return "/v1beta/models/" + r.Model + ":generateContent", "application/json", body, err
 	}
 	if r.Reference == nil {
-		body, err := common.Marshal(gin.H{"model": r.Model, "prompt": r.Prompt, "n": 1})
+		body, err := common.Marshal(gin.H{"model": r.Model, "prompt": r.Prompt, "n": 1, "size": "1024x1024"})
 		return "/v1/images/generations", "application/json", body, err
 	}
 
 	var form bytes.Buffer
 	writer := multipart.NewWriter(&form)
-	for _, field := range []struct{ name, value string }{{"model", r.Model}, {"prompt", r.Prompt}, {"n", "1"}} {
+	for _, field := range []struct{ name, value string }{{"model", r.Model}, {"prompt", r.Prompt}, {"n", "1"}, {"size", "1024x1024"}} {
 		if err := writer.WriteField(field.name, field.value); err != nil {
 			return "", "", nil, err
 		}
@@ -241,7 +278,10 @@ func PrepareImageStudio(c *gin.Context) {
 	}
 
 	now := time.Now()
-	attempt := model.ImageStudioAttempt{UserID: identity.UserID, ID: request.ID, Start: now, Free: free}
+	attempt := model.ImageStudioAttempt{
+		UserID: identity.UserID, ID: request.ID, Start: now, Free: free,
+		ModelName: option.Model, Quote: request.Quote,
+	}
 	requestContext, cancel := context.WithTimeout(c.Request.Context(), imageStudioTimeout)
 	defer cancel()
 	reserved, err := attempt.Reserve(requestContext)

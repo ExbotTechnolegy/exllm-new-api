@@ -29,6 +29,7 @@
     "Generate image": "生成图片",
     "Generate one image for an estimated {{price}}?": "预计 {{price}}，确认生成一张图片吗？",
     "Generating…": "正在生成…",
+    "Image Logs": "图片日志",
     "Image generation failed. Try again.": "生成失败，请重试。",
     "Image generation is temporarily unavailable": "生图暂不可用，请稍后重试",
     "Image generation was declined. Check your balance and model access.": "请求被拒绝，请检查余额和模型权限。",

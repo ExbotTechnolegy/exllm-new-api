@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { Download, ImageIcon, Loader2, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -52,6 +52,7 @@ type StudioModel = {
   group_label: string
   quota: number
   free: boolean
+  resolutions?: string[]
 }
 
 type StudioOptions = {
@@ -72,6 +73,7 @@ type Generation = {
   request_id: string
   model: string
   group: string
+  resolution: string
   prompt: string
   mode: 'free' | 'paid'
   confirmed_quota: number
@@ -84,7 +86,9 @@ const keyFor = (option: StudioModel) => `${option.model}/${option.group}`
 export function ImageStudio() {
   const { t } = useTranslation()
   const userId = useAuthStore((state) => state.auth.user?.id)
+  const queryClient = useQueryClient()
   const [selected, setSelected] = useState('')
+  const [resolution, setResolution] = useState('1K')
   const [prompt, setPrompt] = useState('')
   const promptInput = useRef<HTMLTextAreaElement>(null)
   const [reference, setReference] = useState<ReferenceImage>()
@@ -139,6 +143,8 @@ export function ImageStudio() {
   const models = studio?.models ?? []
   const model =
     models.find((option) => keyFor(option) === selected) ?? models[0]
+  const resolutions = model?.resolutions ?? ['1K']
+  const outputSize = resolutions.includes(resolution) ? resolution : '1K'
   const free = Boolean(model?.free && studio && studio.remaining > 0)
   const quote = (quota: number) =>
     formatBillingCurrencyFromUSD(quota / (studio?.quota_per_unit ?? 1), {
@@ -151,6 +157,7 @@ export function ImageStudio() {
     model &&
     retry.model === model.model &&
     retry.group === model.group &&
+    retry.resolution === outputSize &&
     retry.prompt === prompt.trim() &&
     retry.reference_image === reference
       ? retry
@@ -268,6 +275,7 @@ export function ImageStudio() {
       setActiveRequest(undefined)
       running.current = false
       void options.refetch()
+      void queryClient.invalidateQueries({ queryKey: ['image-studio-logs', userId] })
     }
   }
 
@@ -283,6 +291,7 @@ export function ImageStudio() {
       ...(reference && { reference_image: reference }),
       model: model.model,
       group: model.group,
+      resolution: outputSize,
       prompt: prompt.trim(),
       mode: free ? 'free' : 'paid',
       confirmed_quota: free ? 0 : model.quota,
@@ -339,7 +348,10 @@ export function ImageStudio() {
                     <Select
                       value={keyFor(model)}
                       onValueChange={(value) => {
-                        if (value) setSelected(value)
+                        if (value) {
+                          setSelected(value)
+                          setResolution('1K')
+                        }
                       }}
                       disabled={inFlight}
                     >
@@ -356,6 +368,31 @@ export function ImageStudio() {
                             value={keyFor(option)}
                           >
                             {labelFor(option)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                {resolutions.length > 1 && (
+                  <div className='grid gap-2'>
+                    <Label htmlFor='studio-resolution'>
+                      {t('Output image size')}
+                    </Label>
+                    <Select
+                      value={outputSize}
+                      onValueChange={(value) => {
+                        if (value) setResolution(value)
+                      }}
+                      disabled={inFlight}
+                    >
+                      <SelectTrigger id='studio-resolution' className='w-full'>
+                        <SelectValue>{outputSize}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {resolutions.map((size) => (
+                          <SelectItem key={size} value={size}>
+                            {size}
                           </SelectItem>
                         ))}
                       </SelectContent>

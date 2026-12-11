@@ -85,6 +85,14 @@ function selectFile(file: File) {
   })
 }
 
+it('keeps the workbench focused on generating images', async () => {
+  await openStudio()
+  expect(screen.queryByRole('button', { name: 'Task Logs' })).not.toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'Prompt' })).toHaveValue(
+    'A red flower'
+  )
+})
+
 it('retries an unknown result with the original ID and bytes, then uses a new ID for a replacement image', async () => {
   await openStudio()
   requests.post.mockRejectedValue(new Error('Disconnected'))
@@ -94,6 +102,7 @@ it('retries an unknown result with the original ID and bytes, then uses a new ID
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
   await waitFor(() => expect(requests.post).toHaveBeenCalledTimes(2))
   const original = requests.post.mock.calls[0][1]
+  expect(original.resolution).toBe('1K')
   expect(original.reference_image).toEqual({
     mime_type: 'image/png',
     data: 'b25l',

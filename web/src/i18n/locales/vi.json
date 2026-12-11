@@ -29,6 +29,7 @@
     "Generate image": "Tạo ảnh",
     "Generate one image for an estimated {{price}}?": "Tạo một ảnh với giá ước tính {{price}}?",
     "Generating…": "Đang tạo…",
+    "Image Logs": "Nhật ký hình ảnh",
     "Image generation failed. Try again.": "Không tạo được ảnh. Hãy thử lại.",
     "Image generation is temporarily unavailable": "Tính năng tạo ảnh tạm thời không khả dụng",
     "Image generation was declined. Check your balance and model access.": "Yêu cầu bị từ chối. Hãy kiểm tra số dư và quyền dùng mô hình.",

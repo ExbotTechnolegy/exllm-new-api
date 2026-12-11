@@ -29,6 +29,7 @@
     "Generate image": "Создать изображение",
     "Generate one image for an estimated {{price}}?": "Создать одно изображение примерно за {{price}}?",
     "Generating…": "Генерация…",
+    "Image Logs": "Журнал изображений",
     "Image generation failed. Try again.": "Не удалось создать изображение. Повторите попытку.",
     "Image generation is temporarily unavailable": "Генерация изображений временно недоступна",
     "Image generation was declined. Check your balance and model access.": "Запрос отклонён. Проверьте баланс и доступ к модели.",

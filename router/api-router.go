@@ -38,6 +38,7 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/pricing", middleware.DisableCache(), middleware.HeaderNavModuleAuth("pricing"), controller.GetPricing)
 		imageStudio := apiRouter.Group("/image-studio", middleware.UserAuth(), middleware.DisableCache())
 		imageStudio.GET("", controller.GetImageStudio)
+		imageStudio.GET("/logs", controller.GetImageStudioLogs)
 		imageStudio.POST("/generate", middleware.SystemPerformanceCheck(), controller.PrepareImageStudio,
 			middleware.ModelRequestRateLimit(), middleware.Distribute(), controller.RelayImageStudio)
 		perfMetricsRoute := apiRouter.Group("/perf-metrics")

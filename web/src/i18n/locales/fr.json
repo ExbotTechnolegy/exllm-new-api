@@ -29,6 +29,7 @@
     "Generate image": "Générer une image",
     "Generate one image for an estimated {{price}}?": "Générer une image pour environ {{price}} ?",
     "Generating…": "Génération…",
+    "Image Logs": "Journal des images",
     "Image generation failed. Try again.": "La génération a échoué. Réessayez.",
     "Image generation is temporarily unavailable": "La génération d’images est momentanément indisponible",
     "Image generation was declined. Check your balance and model access.": "Demande refusée. Vérifiez le solde et l’accès au modèle.",
