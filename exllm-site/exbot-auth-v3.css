@@ -1,105 +1,130 @@
 /* Matches the shared authentication layout in New API v1.0.0-rc.38. */
 #root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) {
-  --exbot-action: #b84312;
-  --exbot-accent: #ff6b23;
+  --auth-action: #ae4b23;
+  --auth-link: #a4431d;
+  --auth-stroke: #dadce2;
+  --auth-glass: rgb(255 255 255 / 90%);
+  --auth-sky: radial-gradient(ellipse 55% 58% at 88% -8%, #f6c4a6, transparent 90%),
+              radial-gradient(ellipse 43% 62% at 0% 52%, #f8d0b8, transparent 90%),
+              linear-gradient(160deg, #fff, #fff5ed 53%, #fff);
+  position: relative;
+  isolation: isolate;
   height: auto;
   min-height: 100svh;
   grid-template-rows: auto 1fr;
-  background: var(--background);
-}
+  background: var(--auth-sky);
+  color: #202635;
 
-#root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) > a[href="/"] {
-  position: relative;
-  inset: auto;
-  padding: 1.25rem 1.5rem;
-  border-bottom: 1px solid var(--border);
-}
-
-#root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) > a img {
-  border-radius: 0;
-  object-fit: contain;
-}
-
-#root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) > .container {
-  width: 100%;
-  max-width: none;
-  padding: 2rem 1.25rem;
-}
-
-#root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) h2 {
-  text-align: left;
-  font-size: 2rem;
-  line-height: 1.2;
-}
-
-#root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) button[type="submit"] {
-  background: var(--exbot-action);
-  color: white;
-}
-
-#root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) button[type="submit"]:hover:not(:disabled) {
-  background: #9b3610;
-}
-
-@media (min-width: 900px) {
-  #root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) {
-    grid-template-columns: minmax(340px, 42%) minmax(0, 1fr);
-    grid-template-rows: 1fr;
-  }
-
-  #root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container)::before {
+  &::before {
     content: "";
-    grid-area: 1 / 1;
-    background:
-      url("/exai-building.png") 50% 100% / 108% auto no-repeat,
-      repeating-linear-gradient(135deg, transparent 0 39px, #ffffff0d 40px 41px),
-      #20252d;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image: linear-gradient(to right, currentColor 1px, transparent 1px),
+                      linear-gradient(currentColor 1px, transparent 1px);
+    background-position: center top;
+    background-size: 90px 90px;
+    mask-image: linear-gradient(black, transparent 85%);
+    opacity: .04;
   }
 
-  #root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) > a[href="/"] {
-    grid-area: 1 / 1;
-    align-self: start;
-    width: max-content;
-    border: 0;
+  .dark & {
+    --auth-link: #ffb38d;
+    --auth-glass: rgb(32 33 39 / 95%);
+    --auth-stroke: #4b4d57;
+    --auth-sky: radial-gradient(ellipse 50% 58% at 85% 0%, #60382a, transparent 96%),
+                radial-gradient(ellipse 46% 58% at 0% 54%, #593529, transparent 96%),
+                #16181d;
+    color: #f0f1f4;
+  }
+
+  > a[href="/"] {
+    position: relative;
+    inset: auto;
+    margin: 24px max(4.5%, (100% - 1140px) / 2);
+    width: fit-content;
+  }
+
+  > a img { object-fit: contain; border-radius: 0 }
+  > a > :nth-child(2) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  > a > div { width: 102px; height: 24px }
+
+  > .container {
+    min-width: 0;
+    width: 100%;
+    max-width: none;
+    padding: 24px 18px 92px;
+  }
+
+  > .container > div {
+    width: min(100%, 450px);
+    min-width: 0;
+    padding: clamp(24px, 4vw, 42px);
+    border: 1px solid color-mix(in srgb, var(--auth-stroke) 50%, transparent);
+    border-radius: 24px;
+    background: var(--auth-glass);
+    box-shadow: 0 12px 64px rgb(65 42 25 / 5%);
+  }
+
+  h2 {
+    font-size: 28px;
+    text-align: left;
+    line-height: 1.35;
+    font-weight: 600;
+  }
+  p { font-size: 14px; line-height: 1.65 }
+  .text-muted-foreground { color: var(--muted-foreground) }
+  .container a {
+    color: var(--auth-link);
+    text-decoration: none;
+    font-weight: 500;
+  }
+  .container a:hover { text-decoration: underline; text-underline-offset: 4px }
+  input:not([type="checkbox"], [type="radio"], [type="hidden"]) {
+    min-height: 48px;
+    min-width: 0;
+    border-color: var(--auth-stroke);
+    background: var(--background);
+    font-size: 16px;
+    box-shadow: none;
+    border-radius: 11px;
+  }
+  input:focus-visible, button:focus-visible, a:focus-visible {
+    outline: 2px solid var(--auth-link);
+    outline-offset: 2px;
+  }
+  input[aria-invalid="true"] { border-color: var(--destructive) }
+  button.w-full, button[type="submit"] {
+    min-height: 48px;
+    height: auto;
+    white-space: normal;
+    border-radius: 11px;
+    font-size: 15px;
+    box-shadow: none;
+  }
+  button[type="submit"] {
+    background: var(--auth-action);
     color: white;
-    padding: 2rem;
+    font-weight: 600;
   }
-
-  #root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) > a img {
-    color-scheme: dark;
+  button[type="submit"]:hover:not(:disabled) { background: #913c1b }
+  button:disabled { cursor: not-allowed }
+  @media (max-width: 520px) {
+    &::before { background-size: 56px 56px }
+    > a[href="/"] { margin: 20px 22px }
+    > a > div { width: 83px; height: 20px }
+    > .container { padding: 22px 14px 66px }
+    > .container > div { padding: 26px 20px; border-radius: 20px }
+    h2 { font-size: 25px }
   }
-
-  #root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) > a h1 {
-    display: none;
+  @media (max-height: 700px) {
+    > .container { padding-block: 8px 28px }
   }
-
-  #root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) > .container {
-    grid-area: 1 / 2;
-  }
-}
-
-/* Give the authentication controls a distinct EXAI treatment. */
-#root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) > .container {
-  background: var(--muted);
-}
-
-#root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) > .container > div {
-  max-width: 29rem;
-  padding: clamp(1.25rem, 4vw, 2.75rem);
-  border: 1px solid var(--border);
-  border-top: 4px solid var(--exbot-accent);
-  border-radius: .75rem;
-  background: var(--background);
-}
-
-#root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) input {
-  min-height: 3rem;
-  border-radius: .375rem;
-  background: var(--muted);
-}
-
-#root .relative.grid.h-svh.max-w-none:has(> a[href="/"] + .container) button[type="submit"] {
-  min-height: 3rem;
-  border-radius: .375rem;
-  font-weight: 600;
 }
