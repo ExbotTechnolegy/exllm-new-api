@@ -17,11 +17,11 @@ const n=`<div class="api-reference-grid text-endpoint">
 | --- | --- |
 | \`Authorization\` | \`Bearer <个人 Key>\` |
 
-无需请求体或用户 ID。持有有效 Key 的人可以看到整个账户的余额。例如，账户有 100 元，即使 Key 限额为 10 元，查询结果仍为 100 元。
+使用 GET，无需请求体或用户 ID。返回 \`401\` 时，请检查 Key 是否有效，以及 \`Bearer\` 和 Key 之间是否有空格。
 
-## 如何读取余额
+## 成功响应
 
-读取 \`balance_infos[0].total_balance\`，金额以字符串返回。示例中账户余额为 100 元。
+读取 \`balance_infos[0].total_balance\`，金额以字符串返回。账户有 100 元时，即使用限额 10 元的 Key 查询，结果仍为 100 元。
 
 ~~~json
 {
@@ -42,17 +42,32 @@ EXAI 将充值和赠金合并使用。为兼容客户端，\`granted_balance\` �
 </section>
 <aside class="api-reference-examples" id="request-example" aria-label="请求示例">
 
-~~~bash
+::: code-group
+
+~~~bash [cURL]
 (
   printf 'EXAI API Key: '
   IFS= read -r -s EXBOT_API_KEY || exit 1
   printf '\\n'
-  curl -sS --fail-with-body https://ai.exrobottech.com/v1/user/balance \\
+  curl -sS --fail-with-body --max-time 30 https://ai.exrobottech.com/v1/user/balance \\
     -H "Authorization: Bearer \${EXBOT_API_KEY}"
 )
 ~~~
 
-返回 \`401\` 时，请检查个人 Key 是否有效，且 \`Bearer\` 与 Key 之间有一个空格。
+~~~python [Python]
+import json
+from getpass import getpass
+from urllib.request import Request, urlopen
+
+key = getpass("EXAI API Key: ")
+req = Request("https://ai.exrobottech.com/v1/user/balance",
+              headers={"Authorization": "Bearer " + key})
+with urlopen(req, timeout=30) as response:
+    balance = json.load(response)["balance_infos"][0]
+    print(balance["currency"], balance["total_balance"])
+~~~
+
+:::
 
 </aside>
 </div>
