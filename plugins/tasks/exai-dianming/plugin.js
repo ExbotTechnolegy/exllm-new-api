@@ -1,16 +1,16 @@
-const standard = "doubao-seedance-2-0-260128";
-const fast = "doubao-seedance-2-0-fast-260128";
-const mini = "doubao-seedance-2-0-mini-260615";
-const advanced = "doubao-seedance-2-5-260628";
+const standard = "volc05/seedance-2-0-tj";
+const fast = "volc05/seedance-2-0-fast-tj";
+const mini = "volc05/seedance-2-0-mini-tj";
+const advanced = "volc05/seedance-2-5-tj";
 const models = [standard, fast, mini, advanced];
 const basicResolutions = ["480p", "720p"];
 const fullResolutions = ["480p", "720p", "1080p", "4k"];
 
 function videoSchema(resolutions) {
   return {
-    tokens: {
-      type: "number", unit: "token",
-      description: { en: "Video generation token unit price", zh: "视频生成 Token 单价" },
+    seconds: {
+      type: "number", unit: "second",
+      description: { en: "Video generation unit price", zh: "视频生成单价" },
     },
     video_input: {
       enum: ["none", "video"],
@@ -24,14 +24,14 @@ function videoSchema(resolutions) {
   };
 }
 
-const examples = [{ label: "720p · 5s", facts: { tokens: 108000, video_input: "none", resolution: "720p" } }];
+const examples = [{ label: "720p · 5s", facts: { seconds: 5, video_input: "none", resolution: "720p" } }];
 
 export const meta = {
   apiVersion: 1,
   key: "exai-dianming",
   name: { en: "Dianming Seedance", zh: "典名 Seedance" },
   description: { en: "Generate Seedance videos from text and media references", zh: "通过典名接入 Seedance 文生视频与多模态参考生成" },
-  version: "1.0.0",
+  version: "2.0.0",
   author: { name: "EXAI" },
   baseUrl: "https://api.aa.com.cn",
   icon: "Doubao.Color",
@@ -185,12 +185,9 @@ function videoURL(body) {
   return typeof url === "string" && /^https:\/\/\S+$/i.test(url) ? url : "";
 }
 
-function billedTokens(data) {
-  const usage = data.usage || {};
-  for (const count of [usage.output_tokens, usage.total_tokens]) {
-    if (Number.isSafeInteger(count) && count > 0) return Math.min(count, 2147483647);
-  }
-  return 0;
+function billedSeconds(data) {
+  const seconds = data.usage && data.usage.seconds;
+  return Number.isFinite(seconds) && seconds > 0 && seconds <= 30 ? seconds : 0;
 }
 
 export function parseTaskResult(ctx, body) {
@@ -204,10 +201,9 @@ export function parseTaskResult(ctx, body) {
   }
   const url = videoURL(body);
   if (!["success", "succeeded", "completed"].includes(status) || !url) return { status: "UNKNOWN" };
-  const result = { status: "SUCCESS", progress: "100%", url: url };
-  const tokens = billedTokens(data);
-  if (tokens) result.completionTokens = tokens;
-  return result;
+  // A missing final duration must not settle an automatic task at its maximum estimate.
+  if (!billedSeconds(data)) return { status: "UNKNOWN" };
+  return { status: "SUCCESS", progress: "100%", url: url };
 }
 
 export function listArtifacts(task) {
@@ -224,19 +220,14 @@ export function buildContentRequest(ctx) {
 export function extractUsage(ctx) {
   if (ctx.usagePurpose === "billing_ratios") return null;
   const body = ctx.requestBody;
-  // Seedance estimate at 24 fps. Only the validated duration and resolution reach the vendor.
-  const pixels = { "480p": 854 * 480, "720p": 1280 * 720, "1080p": 1920 * 1080, "4k": 3840 * 2160 };
   const maxSeconds = body.model === advanced ? 30 : 15;
-  const duration = body.duration === -1 ? maxSeconds : body.duration;
+  const seconds = body.duration === -1 ? maxSeconds : body.duration;
   const video = body.content.some(function (item) { return item.type === "video_url"; });
-  // Reserve the maximum aggregate reference duration until actual usage arrives.
-  const seconds = duration + (video ? maxSeconds : 0);
-  const tokens = Math.ceil(seconds * pixels[body.resolution] * 24 / 1024);
-  return { tokens: tokens, resolution: body.resolution, video_input: video ? "video" : "none" };
+  return { seconds: seconds, resolution: body.resolution, video_input: video ? "video" : "none" };
 }
 
 export function extractUsageOnComplete(_task, result, body) {
   if (result.status !== "SUCCESS") return {};
-  const tokens = billedTokens(body.data);
-  return tokens ? { tokens: tokens } : {};
+  const seconds = billedSeconds(body.data);
+  return seconds ? { seconds: seconds } : {};
 }

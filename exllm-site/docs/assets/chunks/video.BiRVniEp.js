@@ -9,18 +9,20 @@ const n=`<div class="api-reference-grid text-endpoint">
 
 <EndpointAddress method="POST" path="/api/v1/video/generation" example="#request-example" />
 
-在[控制台](https://ai.exrobottech.com/keys)创建个人 Key 时选择「视频模型」分组（\`video\`）。实际费用按对应规格的基础单价、视频分组倍率和输出 Token 数计算。[查看模型报价](https://ai.exrobottech.com/pricing)。
+在[控制台](https://ai.exrobottech.com/keys)创建个人 Key 时选择「视频模型」分组（\`video\`）。四款特价版按生成视频的秒数收费。[查看模型报价](https://ai.exrobottech.com/pricing)。
 
 提交文字或参考素材后，保存返回的 \`data.task_id\`，再用它[查询视频任务](./video-task.md)。生成期间请勿重复提交，每次创建都会产生一个新任务。
 
 ## 模型
 
+按分辨率和是否传入参考视频选择每秒基础价。费用 = 基础价 × 视频分组倍率 × 实际生成秒数。传入参考视频时，按有参考视频的单价计算。选择自动时长时，先按该模型的最长时长预扣，完成后按返回的秒数结算。
+
 | 版本 | model | 时长（秒） |
 | --- | --- | --- |
-| 2.0 | \`doubao-seedance-2-0-260128\` | 4–15 |
-| 2.0 Fast | \`doubao-seedance-2-0-fast-260128\` | 4–15 |
-| 2.0 Mini | \`doubao-seedance-2-0-mini-260615\` | 4–15 |
-| 2.5 | \`doubao-seedance-2-5-260628\` | 4–30 |
+| 2.0 | \`volc05/seedance-2-0-tj\` | 4–15 |
+| 2.0 Fast | \`volc05/seedance-2-0-fast-tj\` | 4–15 |
+| 2.0 Mini | \`volc05/seedance-2-0-mini-tj\` | 4–15 |
+| 2.5 | \`volc05/seedance-2-5-tj\` | 4–30 |
 
 ## 请求头
 
@@ -90,7 +92,7 @@ curl -sS --fail-with-body \\
   -H "Authorization: Bearer $EXBOT_API_KEY" \\
   -H 'Content-Type: application/json' \\
   -d '{
-    "model": "doubao-seedance-2-0-260128",
+    "model": "volc05/seedance-2-0-tj",
     "content": [
       {"type": "text", "text": "日出时，一叶小舟缓缓穿过湖面薄雾。"}
     ],
@@ -109,7 +111,7 @@ response = requests.post(
     "https://ai.exrobottech.com/api/v1/video/generation",
     headers={"Authorization": "Bearer " + os.environ["EXBOT_API_KEY"]},
     json={
-        "model": "doubao-seedance-2-0-260128",
+        "model": "volc05/seedance-2-0-tj",
         "content": [{"type": "text", "text": "日出时，一叶小舟缓缓穿过湖面薄雾。"}],
         "duration": 5,
         "resolution": "720p",

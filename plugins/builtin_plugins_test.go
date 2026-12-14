@@ -216,7 +216,7 @@ func TestDianmingVideo(t *testing.T) {
 	submit, ok := generation.LookupDeclaredRoute("POST", "/api/v1/video/generation")
 	require.True(t, ok)
 	require.Same(t, plugin, submit.Plugin)
-	assert.ElementsMatch(t, []string{"doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-5-260628"}, submit.Route.Models)
+	assert.ElementsMatch(t, []string{"volc05/seedance-2-0-tj", "volc05/seedance-2-0-fast-tj", "volc05/seedance-2-0-mini-tj", "volc05/seedance-2-5-tj"}, submit.Route.Models)
 	query, ok := generation.LookupDeclaredRoute("GET", "/api/v1/task/:task_id")
 	require.True(t, ok)
 	require.Same(t, plugin, query.Plugin)
@@ -232,7 +232,7 @@ func TestDianmingVideo(t *testing.T) {
 		require.NoError(t, err, hook)
 		return value.(map[string]any)
 	}
-	const model = "doubao-seedance-2-5-260628"
+	const model = "volc05/seedance-2-5-tj"
 	input := map[string]any{"duration": 5, "generate_audio": false, "content": []any{
 		map[string]any{"type": "text", "text": "a boat"},
 		map[string]any{"type": "image_url", "role": "first_frame", "image_url": map[string]any{"url": "https://example.org/start.jpg"}},
@@ -247,19 +247,19 @@ func TestDianmingVideo(t *testing.T) {
 	assert.Equal(t, false, body["generate_audio"])
 	assert.EqualValues(t, 5, body["duration"])
 	assert.Equal(t, "first_frame", body["content"].([]any)[1].(map[string]any)["role"])
-	assert.EqualValues(t, 108000, call("extractUsage", ctx)["tokens"])
+	assert.EqualValues(t, 5, call("extractUsage", ctx)["seconds"])
 	for _, invalid := range []map[string]any{{"duration": 3}, {"duration": 31}, {"ratio": "16:9"}, {"metadata": map[string]any{"duration": 60}}} {
 		bad := maps.Clone(input)
 		maps.Copy(bad, invalid)
 		_, err = decode(model, bad)
 		require.Error(t, err)
 	}
-	_, err = decode("doubao-seedance-2-0-fast-260128", map[string]any{"content": input["content"], "resolution": "1080p"})
+	_, err = decode("volc05/seedance-2-0-fast-tj", map[string]any{"content": input["content"], "resolution": "1080p"})
 	require.Error(t, err)
 	auto, err := decode(model, map[string]any{"content": input["content"], "duration": -1})
 	require.NoError(t, err)
 	autoCtx := map[string]any{"requestBody": auto.(map[string]any)["requestBody"]}
-	assert.EqualValues(t, 648000, call("extractUsage", autoCtx)["tokens"])
+	assert.EqualValues(t, 30, call("extractUsage", autoCtx)["seconds"])
 
 	data := map[string]any{"task_id": "job-1", "task_status": "queued"}
 	reply := map[string]any{"code": 0, "data": data}
@@ -272,9 +272,11 @@ func TestDianmingVideo(t *testing.T) {
 	data["task_status"] = "succeeded"
 	data["urls"] = []any{"https://cdn.example.org/output.mp4"}
 	data["usage"] = map[string]any{"output_tokens": 98765}
+	assert.Equal(t, "UNKNOWN", call("parseTaskResult", ctx, reply)["status"])
+	data["usage"] = map[string]any{"seconds": 4, "output_tokens": 98765}
 	result := call("parseTaskResult", ctx, reply)
 	require.Equal(t, "SUCCESS", result["status"])
-	assert.EqualValues(t, 98765, call("extractUsageOnComplete", ctx, result, reply)["tokens"])
+	assert.EqualValues(t, 4, call("extractUsageOnComplete", ctx, result, reply)["seconds"])
 	output, err := plugin.Engine.CallPath(t.Context(), "native", []string{query.Route.Render}, map[string]any{
 		"artifacts": map[string]any{"video": map[string]any{"url": "https://gateway.example/video"}},
 	}, map[string]any{"task_id": "task_public", "status": "SUCCESS", "data": reply})

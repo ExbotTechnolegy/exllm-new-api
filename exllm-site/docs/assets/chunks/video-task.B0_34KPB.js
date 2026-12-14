@@ -28,7 +28,7 @@ const n=`<div class="api-reference-grid text-endpoint">
 
 \`data.urls\` 是临时下载链接数组。直接访问返回的链接即可，请妥善保管。生成完成前数组为空。
 
-\`data.usage\` 显示上游返回的用量，可能包含视频秒数 \`seconds\`、输入 \`input_tokens\`、输出 \`output_tokens\` 和总量 \`total_tokens\`。实际扣费请查看[使用日志](https://ai.exrobottech.com/usage-logs/common)。
+特价版按 \`data.usage.seconds\` 返回的生成秒数结算。响应中的 Token 数仅供查看。实际扣费请查看[使用日志](https://ai.exrobottech.com/usage-logs/common)。
 
 ## 查询失败
 
