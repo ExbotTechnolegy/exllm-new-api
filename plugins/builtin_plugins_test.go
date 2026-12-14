@@ -161,9 +161,8 @@ func TestBuiltInTaskPluginResponsesAndUsageContracts(t *testing.T) {
 			actualKeys = append(actualKeys, entry.Name())
 		}
 	}
-	// Every other directory holds a request processing plugin, which has no
-	// task part.
-	allKeys := slices.Concat(expectedKeys, slices.Collect(maps.Keys(requestPluginHooks)))
+	// Dianming serves only its native video routes.
+	allKeys := slices.Concat(expectedKeys, []string{"exai-dianming"}, slices.Collect(maps.Keys(requestPluginHooks)))
 	slices.Sort(allKeys)
 	assert.Equal(t, allKeys, actualKeys)
 
@@ -208,6 +207,85 @@ func TestBuiltInTaskPluginResponsesAndUsageContracts(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDianmingVideo(t *testing.T) {
+	generation := jsplugin.DefaultRegistry.Generation()
+	plugin, ok := generation.Get("exai-dianming")
+	require.True(t, ok)
+	submit, ok := generation.LookupDeclaredRoute("POST", "/api/v1/video/generation")
+	require.True(t, ok)
+	require.Same(t, plugin, submit.Plugin)
+	assert.ElementsMatch(t, []string{"doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-5-260628"}, submit.Route.Models)
+	query, ok := generation.LookupDeclaredRoute("GET", "/api/v1/task/:task_id")
+	require.True(t, ok)
+	require.Same(t, plugin, query.Plugin)
+	decode := func(model string, body map[string]any) (any, error) {
+		body["model"] = model
+		return plugin.Engine.CallPath(t.Context(), "native", []string{submit.Route.Decode}, map[string]any{
+			"body": map[string]any{"kind": "json", "value": body},
+		})
+	}
+	call := func(hook string, args ...any) map[string]any {
+		t.Helper()
+		value, err := plugin.Engine.Call(t.Context(), hook, args...)
+		require.NoError(t, err, hook)
+		return value.(map[string]any)
+	}
+	const model = "doubao-seedance-2-5-260628"
+	input := map[string]any{"duration": 5, "generate_audio": false, "content": []any{
+		map[string]any{"type": "text", "text": "a boat"},
+		map[string]any{"type": "image_url", "role": "first_frame", "image_url": map[string]any{"url": "https://example.org/start.jpg"}},
+	}}
+	intent, err := decode(model, input)
+	require.NoError(t, err)
+	ctx := map[string]any{"baseUrl": "https://api.aa.com.cn", "apiKey": "test", "requestBody": intent.(map[string]any)["requestBody"]}
+	request := call("buildSubmitRequest", ctx)
+	assert.Equal(t, "https://api.aa.com.cn/api/v1/video/generation", request["url"])
+	body := request["body"].(map[string]any)
+	assert.Equal(t, model, body["model"])
+	assert.Equal(t, false, body["generate_audio"])
+	assert.EqualValues(t, 5, body["duration"])
+	assert.Equal(t, "first_frame", body["content"].([]any)[1].(map[string]any)["role"])
+	assert.EqualValues(t, 108000, call("extractUsage", ctx)["tokens"])
+	for _, invalid := range []map[string]any{{"duration": 3}, {"duration": 31}, {"ratio": "16:9"}, {"metadata": map[string]any{"duration": 60}}} {
+		bad := maps.Clone(input)
+		maps.Copy(bad, invalid)
+		_, err = decode(model, bad)
+		require.Error(t, err)
+	}
+	_, err = decode("doubao-seedance-2-0-fast-260128", map[string]any{"content": input["content"], "resolution": "1080p"})
+	require.Error(t, err)
+	auto, err := decode(model, map[string]any{"content": input["content"], "duration": -1})
+	require.NoError(t, err)
+	autoCtx := map[string]any{"requestBody": auto.(map[string]any)["requestBody"]}
+	assert.EqualValues(t, 648000, call("extractUsage", autoCtx)["tokens"])
+
+	data := map[string]any{"task_id": "job-1", "task_status": "queued"}
+	reply := map[string]any{"code": 0, "data": data}
+	ctx["taskId"] = call("parseSubmitResponse", ctx, map[string]any{"body": reply})["taskId"]
+	assert.Equal(t, "https://api.aa.com.cn/api/v1/task/job-1", call("buildQueryRequest", ctx)["url"])
+	for status, expected := range map[string]string{"queued": "QUEUED", "running": "IN_PROGRESS", "failed": "FAILURE", "unrecognized": "UNKNOWN", "success": "UNKNOWN"} {
+		data["task_status"] = status
+		assert.Equal(t, expected, call("parseTaskResult", ctx, reply)["status"])
+	}
+	data["task_status"] = "succeeded"
+	data["urls"] = []any{"https://cdn.example.org/output.mp4"}
+	data["usage"] = map[string]any{"output_tokens": 98765}
+	result := call("parseTaskResult", ctx, reply)
+	require.Equal(t, "SUCCESS", result["status"])
+	assert.EqualValues(t, 98765, call("extractUsageOnComplete", ctx, result, reply)["tokens"])
+	output, err := plugin.Engine.CallPath(t.Context(), "native", []string{query.Route.Render}, map[string]any{
+		"artifacts": map[string]any{"video": map[string]any{"url": "https://gateway.example/video"}},
+	}, map[string]any{"task_id": "task_public", "status": "SUCCESS", "data": reply})
+	require.NoError(t, err)
+	public := output.(map[string]any)["data"].(map[string]any)
+	assert.Equal(t, "task_public", public["task_id"])
+	assert.Equal(t, "succeeded", public["task_status"])
+	assert.Equal(t, []any{"https://gateway.example/video"}, public["urls"])
+	content := call("buildContentRequest", map[string]any{"data": reply, "artifactKey": "video", "clientRequest": map[string]any{"method": "GET"}})
+	assert.Equal(t, "https://cdn.example.org/output.mp4", content["url"])
+	assert.Equal(t, true, content["credentialless"])
 }
 
 func TestBuiltInRequestPluginsExportTheirStageHooks(t *testing.T) {

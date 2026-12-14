@@ -29,6 +29,8 @@ func ModelGroupFamily(group string) string {
 		return "gemini-image"
 	case "deepseek":
 		return "deepseek"
+	case "video":
+		return "video"
 	default:
 		return ""
 	}
