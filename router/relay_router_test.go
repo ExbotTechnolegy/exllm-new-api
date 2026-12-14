@@ -19,11 +19,49 @@ import (
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestDeepSeekUserBalance(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	setupRelayRouterTestDB(t)
+	oldRate := operation_setting.USDExchangeRate
+	t.Cleanup(func() { operation_setting.USDExchangeRate = oldRate })
+	operation_setting.USDExchangeRate = 1
+	user := model.User{Username: "balance", Status: common.UserStatusEnabled, Quota: int(common.QuotaPerUnit * 12.5)}
+	require.NoError(t, model.DB.Create(&user).Error)
+	token := model.Token{UserId: user.Id, Key: "balancekey", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}
+	require.NoError(t, model.DB.Create(&token).Error)
+	other := model.User{Username: "limited", AffCode: "limited", Status: common.UserStatusEnabled, Quota: int(common.QuotaPerUnit * 100)}
+	require.NoError(t, model.DB.Create(&other).Error)
+	limited := model.Token{UserId: other.Id, Key: "limitedkey", Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: int(common.QuotaPerUnit * 10)}
+	require.NoError(t, model.DB.Create(&limited).Error)
+	engine := gin.New()
+	SetDashboardRouter(engine)
+	for _, path := range []string{"/user/balance", "/v1/user/balance"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		denied := httptest.NewRecorder()
+		engine.ServeHTTP(denied, req)
+		require.Equal(t, http.StatusUnauthorized, denied.Code)
+
+		req.Header.Set("Authorization", "Bearer sk-"+token.Key)
+		res := httptest.NewRecorder()
+		engine.ServeHTTP(res, req)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		assert.JSONEq(t, `{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"12.50","granted_balance":"0.00","topped_up_balance":"12.50"}]}`, res.Body.String())
+
+		req = httptest.NewRequest(http.MethodGet, fmt.Sprintf("%s?user_id=%d", path, user.Id), nil)
+		req.Header.Set("Authorization", "Bearer sk-"+limited.Key)
+		res = httptest.NewRecorder()
+		engine.ServeHTTP(res, req)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		assert.JSONEq(t, `{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"100.00","granted_balance":"0.00","topped_up_balance":"100.00"}]}`, res.Body.String())
+	}
+}
 
 func TestTokenModelGroupBindings(t *testing.T) {
 	t.Setenv("EXAI_PUBLISHED_GROUPS", "codex-plus,claude-max-code,deepseek")

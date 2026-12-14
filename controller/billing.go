@@ -1,12 +1,39 @@
 package controller
 
 import (
+	"net/http"
+
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 )
+
+func GetUserBalance(c *gin.Context) {
+	quota := common.GetContextKeyInt(c, constant.ContextKeyUserQuota)
+	amount := decimal.NewFromInt(int64(quota)).
+		Mul(decimal.NewFromFloat(operation_setting.USDExchangeRate)).
+		Div(decimal.NewFromFloat(common.QuotaPerUnit))
+	balance := amount.String()
+	if amount.Equal(amount.Round(2)) {
+		balance = amount.StringFixed(2)
+	}
+
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{
+		"is_available": quota > 0,
+		"balance_infos": []gin.H{{
+			"currency":      "CNY",
+			"total_balance": balance,
+			// EXAI credits bonuses into the same wallet, with no separate gift balance.
+			"granted_balance":   "0.00",
+			"topped_up_balance": balance,
+		}},
+	})
+}
 
 func GetSubscription(c *gin.Context) {
 	var remainQuota int

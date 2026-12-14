@@ -15,6 +15,8 @@ func SetDashboardRouter(router *gin.Engine) {
 	apiRouter.Use(middleware.CORS())
 	apiRouter.Use(middleware.TokenAuth())
 	{
+		apiRouter.GET("/user/balance", controller.GetUserBalance)
+		apiRouter.GET("/v1/user/balance", controller.GetUserBalance)
 		apiRouter.GET("/dashboard/billing/subscription", controller.GetSubscription)
 		apiRouter.GET("/v1/dashboard/billing/subscription", controller.GetSubscription)
 		apiRouter.GET("/dashboard/billing/usage", controller.GetUsage)
