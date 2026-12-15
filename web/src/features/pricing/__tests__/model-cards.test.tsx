@@ -17,14 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createJSONStorage } from 'zustand/middleware'
@@ -38,6 +31,7 @@ import {
 import { CachedPriceCell } from '../components/cached-price-cell'
 import { ModelCard } from '../components/model-card'
 import { ModelCardGrid } from '../components/model-card-grid'
+import { ModelPerfBadge } from '../components/model-perf-badge'
 import { PricingSidebar } from '../components/pricing-sidebar'
 import { FILTER_ALL } from '../constants'
 import { filterByGroup } from '../lib/filters'
@@ -159,29 +153,28 @@ describe('model cards', () => {
     expect(onClick).toHaveBeenCalledWith(name)
   })
 
-  it('shows missing values without placeholder bars when metrics are unavailable', () => {
-    render(<ModelCard model={pricingModel()} onClick={vi.fn()} />)
-    const metrics = screen.getByLabelText(
-      'Performance metrics for the last 24 hours'
+  it('keeps metadata and missing descriptions off the price card', () => {
+    render(
+      <ModelCard
+        model={pricingModel({
+          tags: 'chat',
+          supported_endpoint_types: ['openai'],
+        })}
+        onClick={vi.fn()}
+      />
     )
-    expect(within(metrics).getAllByText('—')).toHaveLength(2)
-    expect(within(metrics).getByText('—s')).toBeVisible()
-    expect(within(metrics).getByText('—t/s')).toBeVisible()
-    expect(within(metrics).queryByText(/100/)).not.toBeInTheDocument()
-    const statusStrip = within(metrics).getByRole('img', {
-      name: 'No performance data available',
-    })
-    expect(statusStrip).toHaveTextContent('—')
-    expect(statusStrip.querySelectorAll('[aria-hidden]')).toHaveLength(0)
-    expect(screen.getByText('No description available.')).toBeVisible()
+    expect(
+      screen.queryByText('No description available.')
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Groups')).not.toBeInTheDocument()
+    expect(screen.queryByText('Endpoints')).not.toBeInTheDocument()
+    expect(screen.queryByText('Tags')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Details' })).toBeEnabled()
   })
 
   it('uses fixed spacing between available status samples', () => {
     render(
-      <ModelCard
-        model={pricingModel()}
-        onClick={vi.fn()}
+      <ModelPerfBadge
         perf={{
           avg_latency_ms: 1200,
           avg_tps: 42,
@@ -259,7 +252,7 @@ describe('model cards', () => {
     expect(filterByGroup(models, onGroupChange.mock.calls[0][0])).toEqual([
       model,
     ])
-    expect(screen.getAllByText(displayName)).toHaveLength(2)
+    expect(screen.getAllByText(displayName)).toHaveLength(1)
     expect(screen.queryByText(group)).not.toBeInTheDocument()
     expect(screen.getByText('discount-20').closest('button')).toHaveTextContent(
       'Down 20%'
@@ -277,126 +270,6 @@ describe('model cards', () => {
     expect(screen.getByText('Down 90.4%')).toBeVisible()
   })
 
-  it('shows server history for idle models while preserving the current window metrics', async () => {
-    const request = vi.spyOn(api, 'get').mockResolvedValue({
-      data: {
-        success: true,
-        data: {
-          models: [
-            {
-              model_name: 'active-model',
-              avg_latency_ms: 1200,
-              avg_tps: 42,
-              success_rate: 99.8,
-              recent_success_series: [{ ts: 7200, success_rate: 0 }],
-            },
-          ],
-          recent_success_series: {
-            'active-model': [{ ts: 3600, success_rate: 100 }],
-            'idle-model': [
-              { ts: 3600, success_rate: 0 },
-              { ts: 7200, success_rate: 100 },
-            ],
-          },
-        },
-      },
-    })
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ModelCardGrid
-          models={[
-            pricingModel({ model_name: 'active-model' }),
-            pricingModel({ id: 2, model_name: 'idle-model' }),
-          ]}
-          onModelClick={vi.fn()}
-        />
-      </QueryClientProvider>
-    )
-    await screen.findByText('99.80%')
-    expect(request).toHaveBeenCalledWith('/api/perf-metrics/summary', {
-      params: { hours: 24, recent_model: ['active-model', 'idle-model'] },
-      paramsSerializer: { indexes: null },
-    })
-    const [active, idle] = screen.getAllByLabelText(
-      'Performance metrics for the last 24 hours'
-    )
-    expect(within(active).getByText('1.20s')).toBeVisible()
-    expect(
-      within(active).getByRole('img', { name: 'Success rate' }).children[0]
-    ).toHaveClass('bg-emerald-500')
-    const samples = within(idle).getByRole('img', {
-      name: 'Success rate',
-    }).children
-    expect(samples).toHaveLength(2)
-    expect(samples[0]).toHaveClass('bg-red-500')
-    expect(samples[1]).toHaveClass('bg-emerald-500')
-    expect(within(idle).getByText('—')).toBeVisible()
-    expect(within(idle).getByText('—s')).toBeVisible()
-    expect(within(idle).getByText('—t/s')).toBeVisible()
-  })
-
-  it('keeps group, endpoint and tag overflow counts with their own metadata', () => {
-    const groups = ['default-with-a-long-group-name', 'premium', 'internal']
-    const endpoints = ['openai-response', 'openai', 'claude', 'gemini', 'jina']
-    const tags = [
-      'video-generation',
-      'high-resolution',
-      'fast',
-      'batch',
-      'hd',
-      'pro',
-    ]
-    render(
-      <ModelCard
-        model={pricingModel({
-          enable_groups: groups,
-          supported_endpoint_types: endpoints,
-          tags: tags.join(','),
-        })}
-        onClick={vi.fn()}
-      />
-    )
-
-    const groupField = screen.getByText('Groups').parentElement
-    const endpointField = screen.getByText('Endpoints').parentElement
-    if (!groupField || !endpointField) {
-      throw new Error('Expected labeled group and endpoint fields')
-    }
-    const tagField = screen.getByRole('group', { name: 'Tags' })
-    expect(within(groupField).getByText(groups[0])).toBeVisible()
-    expect(within(groupField).getByText('+2')).toHaveAttribute(
-      'title',
-      groups.slice(1).join(', ')
-    )
-    expect(
-      within(endpointField).getByText('openai-response, openai')
-    ).toHaveAttribute('title', endpoints.join(', '))
-    expect(within(endpointField).getByText('+3')).toBeVisible()
-    expect(
-      within(tagField).getByText('video-generation, high-resolution')
-    ).toHaveAttribute('title', tags.join(', '))
-    expect(within(tagField).getByText('+4')).toBeVisible()
-    expect(
-      within(screen.getByRole('group', { name: 'Pricing' })).getByText(
-        'Token-based'
-      )
-    ).toBeVisible()
-  })
-
-  it('omits metadata fields when the model has no groups, endpoints or tags', () => {
-    render(
-      <ModelCard
-        model={pricingModel({ enable_groups: [] })}
-        onClick={vi.fn()}
-      />
-    )
-    expect(screen.queryByText('Groups')).not.toBeInTheDocument()
-    expect(screen.queryByText('Endpoints')).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('group', { name: 'Tags' })
-    ).not.toBeInTheDocument()
-  })
-
   it.each([
     { success_rate: 0, expected: '0.00%' },
     { success_rate: 99.8, expected: '99.80%' },
@@ -405,9 +278,7 @@ describe('model cards', () => {
     'shows $expected for the reported request success rate $success_rate',
     ({ success_rate, expected }) => {
       render(
-        <ModelCard
-          model={pricingModel()}
-          onClick={vi.fn()}
+        <ModelPerfBadge
           perf={{ avg_latency_ms: 1200, avg_tps: 42, success_rate }}
         />
       )
@@ -466,7 +337,7 @@ describe('model cards', () => {
     )
     expect(screen.getByText(/\$0.6/)).toHaveTextContent(/\$0.6\s*\/\s*request/)
     expect(screen.queryByText(/1K|1M/)).not.toBeInTheDocument()
-    expect(screen.getAllByText('Per Request')).toHaveLength(1)
+    expect(screen.queryByText('Per Request')).not.toBeInTheDocument()
     expect(screen.queryByText('Per-request')).not.toBeInTheDocument()
   })
 
@@ -657,7 +528,7 @@ describe('model cards', () => {
     expect(screen.getByText(/480p · 5s ≈/)).toBeVisible()
   })
 
-  it('keeps an unrecognized expression visible with the special billing message', () => {
+  it('leaves raw billing expressions to the details view', () => {
     const expression =
       'u("seconds") > 30 ? tier("long", u("seconds") * 0.3) : tier("short", u("seconds") * 0.4)'
     render(
@@ -671,40 +542,7 @@ describe('model cards', () => {
       />
     )
     expect(screen.getByText('Special billing expression')).toBeVisible()
-    expect(screen.getByText(expression)).toBeVisible()
-  })
-
-  it('keeps browsing and missing metric values available after the metrics request fails', async () => {
-    const request = vi
-      .spyOn(api, 'get')
-      .mockRejectedValue(new Error('metrics unavailable'))
-    const onModelClick = vi.fn()
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ModelCardGrid models={[pricingModel()]} onModelClick={onModelClick} />
-      </QueryClientProvider>
-    )
-    await waitFor(() =>
-      expect(
-        queryClient.getQueryState([
-          'perf-metrics-summary',
-          24,
-          ['example-model'],
-        ])?.status
-      ).toBe('error')
-    )
-    expect(request).toHaveBeenCalledWith('/api/perf-metrics/summary', {
-      params: { hours: 24, recent_model: ['example-model'] },
-      paramsSerializer: { indexes: null },
-    })
-    expect(
-      within(
-        screen.getByLabelText('Performance metrics for the last 24 hours')
-      ).getAllByText(/^—/)
-    ).toHaveLength(4)
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Details' }))
-    expect(onModelClick).toHaveBeenCalledWith('example-model')
+    expect(screen.queryByText(expression)).not.toBeInTheDocument()
   })
 
   it('paginates the model cards and disables navigation at both boundaries', async () => {
@@ -722,30 +560,17 @@ describe('model cards', () => {
     )
     expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled()
     expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(20)
-    expect(request).toHaveBeenCalledWith('/api/perf-metrics/summary', {
-      params: {
-        hours: 24,
-        recent_model: models.slice(0, 20).map((model) => model.model_name),
-      },
-      paramsSerializer: { indexes: null },
-    })
+    expect(request).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Next page' }))
     expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1)
     expect(screen.getByRole('heading', { name: 'model-21' })).toBeVisible()
-    expect(request).toHaveBeenLastCalledWith('/api/perf-metrics/summary', {
-      params: { hours: 24, recent_model: ['model-21'] },
-      paramsSerializer: { indexes: null },
-    })
+    expect(request).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Previous page' }))
     expect(screen.getByRole('heading', { name: 'model-1' })).toBeVisible()
   })
 
   it('switches the card grid to three columns at the xl breakpoint instead of 2xl', () => {
-    queryClient.setQueryData(['perf-metrics-summary', 24, ['example-model']], {
-      success: true,
-      data: { models: [] },
-    })
     render(
       <QueryClientProvider client={queryClient}>
         <ModelCardGrid models={[pricingModel()]} onModelClick={vi.fn()} />
@@ -765,9 +590,7 @@ describe('model cards', () => {
     const currentHourStart = Math.floor(Date.now() / 1000 / 3600) * 3600
 
     render(
-      <ModelCard
-        model={pricingModel()}
-        onClick={vi.fn()}
+      <ModelPerfBadge
         perf={{
           avg_latency_ms: 1200,
           avg_tps: 42,
@@ -797,9 +620,7 @@ describe('model cards', () => {
   it('skips invalid samples without inserting gaps or dropping a zero success rate', () => {
     const windowStart = Date.parse('2026-09-07T00:00:00.000Z') / 1000
     render(
-      <ModelCard
-        model={pricingModel()}
-        onClick={vi.fn()}
+      <ModelPerfBadge
         perf={{
           avg_latency_ms: 1200,
           avg_tps: 42,
@@ -842,9 +663,7 @@ describe('model cards', () => {
     ].reverse()
     const originalSeries = [...recentSeries]
     render(
-      <ModelCard
-        model={pricingModel()}
-        onClick={vi.fn()}
+      <ModelPerfBadge
         perf={{
           avg_latency_ms: 1200,
           avg_tps: 42,
@@ -870,9 +689,7 @@ describe('model cards', () => {
     'shows an empty state without bars when the series has no valid samples: %j',
     (series) => {
       render(
-        <ModelCard
-          model={pricingModel()}
-          onClick={vi.fn()}
+        <ModelPerfBadge
           perf={{
             avg_latency_ms: 1200,
             avg_tps: 42,
@@ -896,9 +713,7 @@ describe('model cards', () => {
     const currentHourStart = Math.floor(Date.now() / 1000 / 3600) * 3600
 
     render(
-      <ModelCard
-        model={pricingModel()}
-        onClick={vi.fn()}
+      <ModelPerfBadge
         perf={{
           avg_latency_ms: 1200,
           avg_tps: 42,
