@@ -5,6 +5,15 @@ import (
 	"strings"
 )
 
+var videoModelDisplay = map[string]struct{ name, icon string }{
+	"happywan-tj":                 {"happywan【特价版】", "HappyWan"},
+	"happywan-prime-tj":           {"happywan-prime【特价版】", "HappyWan"},
+	"volc05/seedance-2-0-tj":      {"seedance-2-0【特价版】", "Seedance"},
+	"volc05/seedance-2-0-fast-tj": {"seedance-2-0-fast【特价版】", "Seedance"},
+	"volc05/seedance-2-0-mini-tj": {"seedance-2-0-mini【特价版】", "Seedance"},
+	"volc05/seedance-2-5-tj":      {"seedance-2-5【特价版】", "Seedance"},
+}
+
 // 简化的供应商映射规则
 var defaultVendorRules = map[string]string{
 	"gpt":      "OpenAI",

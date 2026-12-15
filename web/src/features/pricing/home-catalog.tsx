@@ -30,6 +30,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { getStatus } from '@/lib/api'
+import { getLobeIcon } from '@/lib/lobe-icon'
 import { getModuleAccessFromStatus } from '@/lib/nav-modules'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { mapStatusDataToConfig } from '@/lib/status-query'
@@ -135,8 +136,16 @@ function HomePriceRow(props: { model: PricingModel; group: string }) {
     <TableRow>
       <TableHead scope='row'>
         <a className='home-model-id' href={link}>
-          {model.model_name}
+          {model.display_name ? (
+            <span className='inline-flex items-center gap-1.5'>
+              {model.icon && getLobeIcon(model.icon, 16)}
+              {model.display_name}
+            </span>
+          ) : (
+            model.model_name
+          )}
         </a>
+        {model.display_name && <small>{model.model_name}</small>}
         {perCall && !fullRowCallPrice && <small>{perCall}</small>}
         {dynamic?.isTimePricing && <small>{t('Current period price')}</small>}
         {showDetails && (

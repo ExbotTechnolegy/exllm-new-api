@@ -34,11 +34,31 @@ import {
   type ReactNode,
 } from 'react'
 
+import happywanLogo from '@/assets/brand-icons/happywan.png'
+import seedanceLogo from '@/assets/brand-icons/seedance.png'
 import sglangLogo from '@/assets/brand-icons/sglang.svg'
 import { IconSub2api } from '@/assets/custom/icon-sub2api'
 import { IconWan } from '@/assets/custom/icon-wan'
 
 const CUSTOM_ICONS: Record<string, ComponentType<{ size?: number }>> = {
+  HappyWan: ({ size = 20 }) => (
+    <img
+      src={happywanLogo}
+      alt=''
+      width={size}
+      height={size}
+      className='rounded-sm bg-white object-contain'
+    />
+  ),
+  Seedance: ({ size = 20 }) => (
+    <img
+      src={seedanceLogo}
+      alt=''
+      width={size}
+      height={size}
+      className='object-contain'
+    />
+  ),
   SGLang: (props) => (
     <img
       src={sglangLogo}

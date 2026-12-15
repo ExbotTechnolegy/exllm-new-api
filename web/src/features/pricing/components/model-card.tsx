@@ -290,8 +290,13 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
             className='line-clamp-2 font-mono text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]'
             title={props.model.model_name}
           >
-            {props.model.model_name}
+            {props.model.display_name || props.model.model_name}
           </h3>
+          {props.model.display_name && (
+            <p className='text-muted-foreground mt-1 break-all font-mono text-xs'>
+              {props.model.model_name}
+            </p>
+          )}
           {props.model.vendor_name && (
             <p
               className='text-muted-foreground mt-1 truncate text-xs'
