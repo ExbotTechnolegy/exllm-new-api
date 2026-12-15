@@ -216,7 +216,7 @@ func TestDianmingVideo(t *testing.T) {
 	submit, ok := generation.LookupDeclaredRoute("POST", "/api/v1/video/generation")
 	require.True(t, ok)
 	require.Same(t, plugin, submit.Plugin)
-	assert.ElementsMatch(t, []string{"volc05/seedance-2-0-tj", "volc05/seedance-2-0-fast-tj", "volc05/seedance-2-0-mini-tj", "volc05/seedance-2-5-tj"}, submit.Route.Models)
+	assert.ElementsMatch(t, []string{"volc05/seedance-2-0-tj", "volc05/seedance-2-0-fast-tj", "volc05/seedance-2-0-mini-tj", "volc05/seedance-2-5-tj", "happywan-tj", "happywan-prime-tj"}, submit.Route.Models)
 	query, ok := generation.LookupDeclaredRoute("GET", "/api/v1/task/:task_id")
 	require.True(t, ok)
 	require.Same(t, plugin, query.Plugin)
@@ -260,6 +260,22 @@ func TestDianmingVideo(t *testing.T) {
 	require.NoError(t, err)
 	autoCtx := map[string]any{"requestBody": auto.(map[string]any)["requestBody"]}
 	assert.EqualValues(t, 30, call("extractUsage", autoCtx)["seconds"])
+
+	for _, wan := range []string{"happywan-tj", "happywan-prime-tj"} {
+		request, err := decode(wan, map[string]any{"content": input["content"], "duration": 45, "resolution": "1080p"})
+		require.NoError(t, err)
+		wanCtx := map[string]any{"upstreamModel": wan, "taskId": "job-wan", "requestBody": request.(map[string]any)["requestBody"]}
+		assert.EqualValues(t, 45, call("extractUsage", wanCtx)["seconds"])
+		wanReply := map[string]any{"code": 0, "data": map[string]any{
+			"task_id": "job-wan", "task_status": "succeeded", "urls": []any{"https://cdn.example.org/wan.mp4"},
+			"usage": map[string]any{"seconds": 42},
+		}}
+		wanResult := call("parseTaskResult", wanCtx, wanReply)
+		require.Equal(t, "SUCCESS", wanResult["status"])
+		assert.EqualValues(t, 42, call("extractUsageOnComplete", wanCtx, wanResult, wanReply)["seconds"])
+		_, err = decode(wan, map[string]any{"content": input["content"], "duration": -1})
+		require.Error(t, err)
+	}
 
 	data := map[string]any{"task_id": "job-1", "task_status": "queued"}
 	reply := map[string]any{"code": 0, "data": data}

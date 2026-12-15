@@ -2,14 +2,14 @@ const n=`<div class="api-reference-grid text-endpoint">
 <section class="api-reference-fields">
 <div class="endpoint-heading">
 
-# 创建 Seedance 视频
+# 创建视频任务
 
 <CopyApiMarkdown />
 </div>
 
 <EndpointAddress method="POST" path="/api/v1/video/generation" />
 
-提交文字或参考素材，生成一个视频任务。保存返回的 \`data.task_id\`，用它[查询视频任务](./video-task.md)。
+使用 Seedance 或 HappyWan 提交文字或参考素材，生成一个视频任务。保存返回的 \`data.task_id\`，用它[查询视频任务](./video-task.md)。
 
 ## Request {#请求参数}
 
@@ -38,12 +38,38 @@ const n=`<div class="api-reference-grid text-endpoint">
 
 | 版本 | 模型 ID | 时长（秒） |
 | --- | --- | --- |
-| 2.0 | \`volc05/seedance-2-0-tj\` | 4–15 |
-| 2.0 Fast | \`volc05/seedance-2-0-fast-tj\` | 4–15 |
-| 2.0 Mini | \`volc05/seedance-2-0-mini-tj\` | 4–15 |
-| 2.5 | \`volc05/seedance-2-5-tj\` | 4–30 |
+| Seedance 2.0 | \`volc05/seedance-2-0-tj\` | 4–15 |
+| Seedance 2.0 Fast | \`volc05/seedance-2-0-fast-tj\` | 4–15 |
+| Seedance 2.0 Mini | \`volc05/seedance-2-0-mini-tj\` | 4–15 |
+| Seedance 2.5 | \`volc05/seedance-2-5-tj\` | 4–30 |
+| HappyWan | \`happywan-tj\` | 4–45 |
+| HappyWan Prime | \`happywan-prime-tj\` | 4–45 |
 
-### 参数说明 {#请求体}
+### HappyWan 参数
+
+两款 HappyWan 都要求 \`content\` 至少包含一项 \`text\`，提示词最长 20,000 字。以下参数可选。
+
+| 参数 | 类型 | 使用场景 |
+| --- | --- | --- |
+| \`duration\` | integer | 4–45 秒，默认 \`5\`。 |
+| \`resolution\` | string | \`480p\`、\`720p\` 或 \`1080p\`，默认 \`720p\`。 |
+| \`ratio\` | string | 默认 \`16:9\`，还支持 \`21:9\`、\`4:3\`、\`1:1\`、\`3:4\`、\`9:16\`。传入参考视频时可用 \`adaptive\`。 |
+| \`omni_reference_task_type\` | string | \`auto\`（默认）、\`reference\`、\`edit\` 或 \`extend\`。延长视频时须提供参考视频。 |
+
+参考素材的 \`role\` 必填，格式见[参考素材](#参考素材)。最多支持 50 张参考图、10 段参考视频和 10 段参考音频。音频需搭配参考图或参考视频。首帧可以单独使用，尾帧需搭配首帧，两者均不能与其他参考素材混用。
+
+创建 HappyWan Prime 任务时，在右侧示例中使用以下请求体。使用 HappyWan 时将 \`model\` 改为 \`happywan-tj\`。
+
+~~~json
+{
+  "model": "happywan-prime-tj",
+  "content": [{"type": "text", "text": "日出时，一叶小舟缓缓穿过湖面薄雾。"}],
+  "duration": 5,
+  "resolution": "720p"
+}
+~~~
+
+### Seedance 参数 {#请求体}
 
 | 参数 | 类型 | 使用场景 |
 | --- | --- | --- |
@@ -67,7 +93,7 @@ const n=`<div class="api-reference-grid text-endpoint">
 }
 ~~~
 
-| 素材类型 | role | 2.0 系列 / 2.5 上限 |
+| 素材类型 | role | Seedance 2.0 系列 / 2.5 上限 |
 | --- | --- | --- |
 | \`image_url\` | \`first_frame\`、\`last_frame\` 或 \`reference_image\` | 参考图 9 / 30 张 |
 | \`video_url\` | \`reference_video\` | 3 / 10 段，合计 15 / 30 秒 |
@@ -75,7 +101,7 @@ const n=`<div class="api-reference-grid text-endpoint">
 
 视频、音频的地址分别填写在 \`video_url.url\`、\`audio_url.url\`。2.0 系列传音频时还需提供图片或视频。
 
-### 2.5 专用参数
+### Seedance 2.5 专用参数
 
 \`output_format\` 可选 \`mp4\` 或 \`mov\`。使用首帧或首尾帧时，保持 \`ratio\` 为 \`adaptive\`。
 
@@ -110,7 +136,7 @@ const n=`<div class="api-reference-grid text-endpoint">
 
 ### 计费说明
 
-四款特价版按生成视频的秒数收费。费用 = 每秒基础价 × 视频分组倍率 × 实际生成秒数。根据分辨率和是否传入参考视频，在[模型广场](https://ai.exrobottech.com/pricing)查看对应单价。自动时长先按模型最长时长预扣，完成后按返回的秒数结算。
+视频特价版按生成视频的秒数收费。费用 = 每秒基础价 × 视频分组倍率 × 实际生成秒数。在[模型广场](https://ai.exrobottech.com/pricing)按分辨率查看单价。Seedance 还区分是否传入参考视频。Seedance 自动时长先按模型最长时长预扣，完成后按返回的秒数结算。
 
 </section>
 <aside class="api-reference-examples" id="request-example" aria-label="请求示例">

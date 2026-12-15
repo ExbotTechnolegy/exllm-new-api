@@ -2,7 +2,9 @@ const standard = "volc05/seedance-2-0-tj";
 const fast = "volc05/seedance-2-0-fast-tj";
 const mini = "volc05/seedance-2-0-mini-tj";
 const advanced = "volc05/seedance-2-5-tj";
-const models = [standard, fast, mini, advanced];
+const happyWan = ["happywan-tj", "happywan-prime-tj"];
+const models = [standard, fast, mini, advanced].concat(happyWan);
+const wanResolutions = ["480p", "720p", "1080p"];
 const basicResolutions = ["480p", "720p"];
 const fullResolutions = ["480p", "720p", "1080p", "4k"];
 
@@ -29,9 +31,9 @@ const examples = [{ label: "720p · 5s", facts: { seconds: 5, video_input: "none
 export const meta = {
   apiVersion: 1,
   key: "exai-dianming",
-  name: { en: "Dianming Seedance", zh: "典名 Seedance" },
-  description: { en: "Generate Seedance videos from text and media references", zh: "通过典名接入 Seedance 文生视频与多模态参考生成" },
-  version: "2.0.0",
+  name: { en: "Dianming Video", zh: "典名视频" },
+  description: { en: "Generate Seedance and HappyWan videos from text and media references", zh: "通过典名接入 Seedance 和 HappyWan 视频生成" },
+  version: "2.1.0",
   author: { name: "EXAI" },
   baseUrl: "https://api.aa.com.cn",
   icon: "Doubao.Color",
@@ -43,7 +45,10 @@ export const meta = {
   ],
   usageSchema: videoSchema(fullResolutions),
   usageExamples: examples,
-  usageProfiles: [{ models: [fast, mini], schema: videoSchema(basicResolutions), examples: examples }],
+  usageProfiles: [
+    { models: [fast, mini], schema: videoSchema(basicResolutions), examples: examples },
+    { models: happyWan, schema: videoSchema(wanResolutions), examples: examples },
+  ],
 };
 
 const fields = [
@@ -51,11 +56,54 @@ const fields = [
   "execution_expires_after", "safety_identifier", "output_format", "omni_reference_task_type",
 ];
 
+function createHappyWanTask(req) {
+  const allowed = ["model", "content", "resolution", "duration", "ratio", "omni_reference_task_type"];
+  for (const key of Object.keys(req)) {
+    if (!allowed.includes(key)) throw new Error("Unsupported HappyWan field: " + key);
+  }
+  const duration = req.duration === undefined ? 5 : req.duration;
+  if (!Number.isInteger(duration) || duration < 4 || duration > 45) throw new Error("duration must be an integer from 4 to 45");
+  const resolution = req.resolution === undefined ? "720p" : req.resolution;
+  if (!wanResolutions.includes(resolution)) throw new Error("Unsupported HappyWan resolution");
+  if (!Array.isArray(req.content)) throw new Error("content must be an array");
+  const roles = { image_url: ["first_frame", "last_frame", "reference_image"], video_url: ["reference_video"], audio_url: ["reference_audio"] };
+  const counts = { first_frame: 0, last_frame: 0, reference_image: 0, reference_video: 0, reference_audio: 0 };
+  let hasText = false;
+  for (const item of req.content) {
+    if (!item || typeof item !== "object") throw new Error("Invalid content item");
+    if (item.type === "text") {
+      if (typeof item.text !== "string" || !item.text.trim() || item.text.length > 20000) throw new Error("Invalid HappyWan prompt");
+      hasText = true;
+      continue;
+    }
+    if (!Object.keys(roles).includes(item.type) || !roles[item.type].includes(item.role)) throw new Error("Invalid media role");
+    const media = item[item.type];
+    if (!media || typeof media.url !== "string" || !media.url.trim()) throw new Error("Missing media URL");
+    counts[item.role]++;
+  }
+  if (!hasText) throw new Error("HappyWan requires a text prompt");
+  const images = counts.reference_image;
+  const videos = counts.reference_video;
+  const audios = counts.reference_audio;
+  if (images > 50 || videos > 10 || audios > 10) throw new Error("Too many HappyWan references");
+  if (counts.first_frame > 1 || counts.last_frame > counts.first_frame) throw new Error("Invalid first or last frame");
+  if (counts.first_frame && (images || videos || audios)) throw new Error("Frames cannot be mixed with references");
+  if (audios && !images && !videos) throw new Error("Audio requires a reference image or video");
+  const mode = req.omni_reference_task_type;
+  if (mode !== undefined && !["auto", "reference", "edit", "extend"].includes(mode)) throw new Error("Invalid task type");
+  if (!videos && (mode === "extend" || req.ratio === "adaptive")) throw new Error("A reference video is required");
+  if (req.ratio !== undefined && !["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"].includes(req.ratio)) throw new Error("Invalid aspect ratio");
+  const action = videos ? "video_to_video" : images || counts.first_frame ? "image_to_video" : "text_to_video";
+  const body = Object.assign({}, req, { duration: duration, resolution: resolution });
+  return { kind: "submit", model: req.model, action: action, requestBody: body };
+}
+
 function createTask(ctx) {
   const req = ctx.body.value;
   if (ctx.body.kind !== "json" || !req || typeof req !== "object" || Array.isArray(req)) {
     throw new Error("A JSON object is required");
   }
+  if (happyWan.includes(req.model)) return createHappyWanTask(req);
   for (const key of Object.keys(req)) {
     if (!fields.includes(key)) throw new Error("Unsupported video field: " + key);
   }
@@ -185,9 +233,10 @@ function videoURL(body) {
   return typeof url === "string" && /^https:\/\/\S+$/i.test(url) ? url : "";
 }
 
-function billedSeconds(data) {
+function billedSeconds(ctx, data) {
   const seconds = data.usage && data.usage.seconds;
-  return Number.isFinite(seconds) && seconds > 0 && seconds <= 30 ? seconds : 0;
+  const maxSeconds = happyWan.includes(ctx.upstreamModel || ctx.model) ? 45 : 30;
+  return Number.isFinite(seconds) && seconds > 0 && seconds <= maxSeconds ? seconds : 0;
 }
 
 export function parseTaskResult(ctx, body) {
@@ -202,7 +251,7 @@ export function parseTaskResult(ctx, body) {
   const url = videoURL(body);
   if (!["success", "succeeded", "completed"].includes(status) || !url) return { status: "UNKNOWN" };
   // A missing final duration must not settle an automatic task at its maximum estimate.
-  if (!billedSeconds(data)) return { status: "UNKNOWN" };
+  if (!billedSeconds(ctx, data)) return { status: "UNKNOWN" };
   return { status: "SUCCESS", progress: "100%", url: url };
 }
 
@@ -226,8 +275,8 @@ export function extractUsage(ctx) {
   return { seconds: seconds, resolution: body.resolution, video_input: video ? "video" : "none" };
 }
 
-export function extractUsageOnComplete(_task, result, body) {
+export function extractUsageOnComplete(ctx, result, body) {
   if (result.status !== "SUCCESS") return {};
-  const seconds = billedSeconds(body.data);
+  const seconds = billedSeconds(ctx, body.data);
   return seconds ? { seconds: seconds } : {};
 }
