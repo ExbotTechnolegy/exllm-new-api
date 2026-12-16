@@ -57,6 +57,7 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { updateApiKeyStatus } from '../api'
 import { API_KEY_STATUS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import { apiKeySchema } from '../types'
+import { CCSwitchButton } from './api-keys-cells'
 import { useApiKeys } from './api-keys-provider'
 
 function getServerAddress(): string {
@@ -174,6 +175,7 @@ export function DataTableRowActions<TData>({
 
   return (
     <div className='-ml-1.5 flex items-center gap-1'>
+      <CCSwitchButton apiKey={apiKey} />
       <Tooltip>
         <TooltipTrigger
           render={

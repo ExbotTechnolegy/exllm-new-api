@@ -446,6 +446,205 @@ it.each([true, false])(
   }
 )
 
+it('imports the selected key and its Gemini chat models into CC Switch with one keyboard action', async () => {
+  const user = userEvent.setup()
+  const { post } = await renderKeysPage(1, { name: '开发 & QA' })
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  const button = screen.getByRole('button', { name: 'Import to CC Switch' })
+  expect(button.closest('td')).toHaveClass('sticky', 'right-0')
+  expect(post).not.toHaveBeenCalled()
+
+  let finish!: (value: { data: unknown }) => void
+  vi.mocked(api.get).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve
+    })
+  )
+  act(() => button.focus())
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'))
+  expect(button).toBeDisabled()
+  expect(post).toHaveBeenCalledWith('/api/token/7/key')
+  expect(open).not.toHaveBeenCalled()
+  finish({
+    data: {
+      data: [
+        { id: 'gemini-nano-banana-3', supported_endpoint_types: ['gemini'] },
+        { id: 'gemini-4-neon', supported_endpoint_types: ['gemini', 'openai'] },
+        { id: 'gemini-4-carbon', supported_endpoint_types: ['gemini'] },
+        { id: 'gemini-4-neon', supported_endpoint_types: ['gemini'] },
+      ],
+    },
+  })
+
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(1))
+  const [url, target] = open.mock.calls[0]
+  const link = new URL(String(url))
+  expect(target).toBe('_self')
+  expect(link.protocol).toBe('ccswitch:')
+  expect(link.host + link.pathname).toBe('v1/import')
+  const params = link.searchParams
+  expect(params.get('app')).toBe('agy')
+  expect(params.get('resource')).toBe('provider')
+  expect(params.get('name')).toContain('开发 & QA')
+  expect(params.get('apiFormat')).toBe('gemini_native')
+  expect(params.get('model')).toBe('gemini-4-neon')
+  const config = JSON.parse(
+    Buffer.from(params.get('config') ?? '', 'base64').toString()
+  )
+  expect(config.gateway).toEqual({
+    models: ['gemini-4-neon', 'gemini-4-carbon'],
+    defaultModel: 'gemini-4-neon',
+  })
+  expect(config.env.GEMINI_API_KEY).toBe('sk-fake-key-for-test-only')
+  expect(document.body.innerHTML).not.toContain('sk-fake-key-for-test-only')
+  expect(button).toBeEnabled()
+})
+
+it('uses the key as bearer for CC Switch and imports only chat models on a mixed key', async () => {
+  await renderKeysPage()
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  const original = api.defaults.adapter
+  vi.mocked(api.get).mockRestore()
+  let authorization: unknown
+  api.defaults.adapter = async (config) => {
+    if (config.url !== '/v1/models') throw new Error('Unexpected endpoint')
+    authorization = config.headers.get('Authorization')
+    return {
+      config,
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      data: {
+        data: [
+          {
+            id: 'gpt-image-2',
+            supported_endpoint_types: ['image-generation', 'openai'],
+          },
+          { id: 'gpt-codex', supported_endpoint_types: ['openai-response'] },
+          {
+            id: 'text-embedding-3-small',
+            supported_endpoint_types: ['openai'],
+          },
+          { id: 'whisper-1', supported_endpoint_types: ['openai'] },
+          { id: 'gpt-6.2-sol', supported_endpoint_types: ['openai'] },
+          {
+            id: 'claude-sonnet-5',
+            supported_endpoint_types: ['anthropic', 'openai'],
+          },
+          {
+            id: 'gemini-4-carbon',
+            supported_endpoint_types: ['gemini', 'openai'],
+          },
+          { id: 'deepseek-chat', supported_endpoint_types: ['openai'] },
+          { id: 'Qwen/Qwen3-Coder', supported_endpoint_types: ['openai'] },
+          { id: 'GLM-5', supported_endpoint_types: ['openai'] },
+          { id: 'kimi-k2.5', supported_endpoint_types: ['openai'] },
+          { id: 'my-team/chat', supported_endpoint_types: ['openai'] },
+        ],
+      },
+    }
+  }
+  try {
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Import to CC Switch' })
+    )
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1))
+    expect(authorization).toBe('Bearer sk-fake-key-for-test-only')
+    const params = new URL(String(open.mock.calls[0][0])).searchParams
+    expect(params.get('apiFormat')).toBe('openai_chat')
+    const { gateway } = JSON.parse(
+      Buffer.from(params.get('config') ?? '', 'base64').toString()
+    )
+    const custom = [
+      'deepseek-chat',
+      'Qwen/Qwen3-Coder',
+      'GLM-5',
+      'kimi-k2.5',
+      'my-team/chat',
+    ]
+    expect(gateway.models).toEqual([
+      'gpt-6.2-sol',
+      'claude-sonnet-5',
+      'gemini-4-carbon',
+      ...custom,
+    ])
+    expect(gateway.modelOptions).toEqual(
+      Object.fromEntries(custom.map((id) => [id, { maxTokens: 32768 }]))
+    )
+  } finally {
+    api.defaults.adapter = original
+  }
+})
+
+it.each([
+  {
+    type: 'openai-response',
+    model: 'o3-pro',
+    app: 'codex',
+    format: 'openai_responses',
+    config: { auth: { OPENAI_API_KEY: 'sk-fake-key-for-test-only' } },
+  },
+  {
+    type: 'anthropic',
+    model: 'private-llm',
+    app: 'claude',
+    format: 'anthropic',
+    config: { env: { ANTHROPIC_AUTH_TOKEN: 'sk-fake-key-for-test-only' } },
+  },
+])(
+  'opens CC Switch for $app when the key only supports $type',
+  async ({ type, model, app, format, config }) => {
+    await renderKeysPage()
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: { data: [{ id: model, supported_endpoint_types: [type] }] },
+    })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Import to CC Switch' })
+    )
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1))
+    const params = new URL(String(open.mock.calls[0][0])).searchParams
+    expect(params.get('app')).toBe(app)
+    expect(params.get('apiFormat')).toBe(format)
+    expect(params.get('model')).toBe(model)
+    expect(params.get('endpoint')).toBe(
+      window.location.origin + (app === 'codex' ? '/v1' : '')
+    )
+    expect(
+      JSON.parse(Buffer.from(params.get('config') ?? '', 'base64').toString())
+    ).toEqual(config)
+    if (app === 'claude') expect(params.get('sonnetModel')).toBe(model)
+  }
+)
+
+it('keeps CC Switch closed when access is refused or the key has no chat models', async () => {
+  const { post } = await renderKeysPage()
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  const button = screen.getByRole('button', { name: 'Import to CC Switch' })
+  post.mockResolvedValueOnce({
+    data: { success: false, message: 'Verification required' },
+  })
+  await userEvent.click(button)
+  await screen.findByText('Verification required')
+  expect(api.get).not.toHaveBeenCalledWith('/v1/models', expect.anything())
+  vi.mocked(api.get).mockResolvedValueOnce({ data: { data: [] } })
+  await userEvent.click(button)
+  await screen.findByText(
+    'This API key has no chat models compatible with CC Switch.'
+  )
+  expect(button).toBeEnabled()
+  expect(open).not.toHaveBeenCalled()
+})
+
+it('disables CC Switch import for an inactive key without requesting its secret', async () => {
+  const { post } = await renderKeysPage(2)
+  expect(
+    screen.getByRole('button', { name: 'Import to CC Switch' })
+  ).toBeDisabled()
+  expect(post).not.toHaveBeenCalled()
+})
+
 it('keeps full mobile information without group or quota section headings', async () => {
   const matchMedia = window.matchMedia
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({

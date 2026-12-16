@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import type {
   ApiKey,
@@ -114,6 +115,27 @@ export async function fetchTokenKey(
 ): Promise<{ success: boolean; message?: string; data?: { key: string } }> {
   const res = await api.post(`/api/token/${id}/key`)
   return res.data
+}
+
+export interface TokenModel {
+  id: string
+  supported_endpoint_types: string[]
+}
+
+export async function getTokenModels(key: string): Promise<TokenModel[]> {
+  // This relay endpoint authenticates the selected key, not the dashboard
+  // session. Do not coalesce requests for different keys or refresh on 401.
+  const { data } = await api.get<ApiResponse<TokenModel[]>>('/v1/models', {
+    disableDuplicate: true,
+    skipAuthRefresh: true,
+    skipErrorHandler: true,
+    transformRequest: (_, headers) => {
+      headers.setAuthorization(`Bearer ${key}`)
+    },
+  })
+  requireServerSuccess(data)
+  if (!Array.isArray(data.data)) throw new Error('Invalid model list')
+  return data.data
 }
 
 // Batch fetch real (unmasked) keys for multiple tokens

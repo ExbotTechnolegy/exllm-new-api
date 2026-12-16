@@ -16,9 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRightLeft, Check, Copy, Loader2 } from 'lucide-react'
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { BadgeCell } from '@/components/data-table'
 import { MaskedValueTrigger } from '@/components/masked-value-display'
@@ -30,22 +32,25 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { Spinner } from '@/components/ui/spinner'
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
+import { handleServerError } from '@/lib/handle-server-error'
+import { ensureStatus } from '@/lib/status-query'
 
+import { getTokenModels } from '../api'
+import { API_KEY_STATUS } from '../constants'
+import { buildCCSwitchImport } from '../lib/cc-switch'
 import type { ApiKey } from '../types'
 import { useApiKeys } from './api-keys-provider'
 
 export function ApiKeyCell({ apiKey }: { apiKey: ApiKey }) {
   const { t } = useTranslation()
   const {
-    setOpen,
-    setCurrentRow,
-    setResolvedKey,
     resolveRealKey,
     resolvedKeys,
     loadingKeys,
@@ -77,21 +82,6 @@ export function ApiKeyCell({ apiKey }: { apiKey: ApiKey }) {
     if (ok) markKeyCopied(apiKey.id)
   }, [resolvedFullKey, resolveRealKey, apiKey.id, markKeyCopied])
 
-  const handleCCSwitch = useCallback(async () => {
-    const realKey = resolvedFullKey || (await resolveRealKey(apiKey.id))
-    if (!realKey) return
-    setResolvedKey(realKey)
-    setCurrentRow(apiKey)
-    setOpen('cc-switch')
-  }, [
-    resolvedFullKey,
-    resolveRealKey,
-    apiKey,
-    setResolvedKey,
-    setCurrentRow,
-    setOpen,
-  ])
-
   let copyIcon = <Copy className='size-3.5' />
   let copyTooltip = t('Copy API key')
   if (isLoading) {
@@ -105,7 +95,7 @@ export function ApiKeyCell({ apiKey }: { apiKey: ApiKey }) {
   return (
     <div className='flex max-w-full min-w-0 items-center'>
       <Popover open={popoverOpen} onOpenChange={handlePopoverOpen}>
-        <PopoverTrigger render={<MaskedValueTrigger />}>
+        <PopoverTrigger render={<MaskedValueTrigger className='shrink' />}>
           <span className='truncate'>{maskedKey}</span>
         </PopoverTrigger>
         <PopoverContent
@@ -149,24 +139,111 @@ export function ApiKeyCell({ apiKey }: { apiKey: ApiKey }) {
         </TooltipTrigger>
         <TooltipContent>{copyTooltip}</TooltipContent>
       </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant='ghost'
-              size='icon'
-              className='size-7 shrink-0'
-              onClick={handleCCSwitch}
-              disabled={isLoading}
-              aria-label={t('Import to CC Switch')}
-            />
-          }
-        >
-          <ArrowRightLeft className='size-3.5' />
-        </TooltipTrigger>
-        <TooltipContent>{t('Import to CC Switch')}</TooltipContent>
-      </Tooltip>
     </div>
+  )
+}
+
+export function CCSwitchButton({ apiKey }: { apiKey: ApiKey }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const { resolveRealKey, loadingKeys } = useApiKeys()
+  const isLoading = !!loadingKeys[apiKey.id]
+  const [importing, setImporting] = useState(false)
+  const importLabel = t('Import to CC Switch')
+  async function handleCCSwitch(event: React.MouseEvent<HTMLButtonElement>) {
+    const button = event.currentTarget
+    setImporting(true)
+    try {
+      const [key, status] = await Promise.all([
+        resolveRealKey(apiKey.id),
+        ensureStatus(queryClient),
+      ])
+      if (!key || !button.isConnected) return
+
+      const address =
+        typeof status?.server_address === 'string'
+          ? status.server_address.trim()
+          : ''
+      const endpoint = URL.parse(address || window.location.origin)
+      const local =
+        endpoint?.protocol === 'http:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)
+      if (
+        !endpoint ||
+        (endpoint.protocol !== 'https:' && !local) ||
+        endpoint.username ||
+        endpoint.password ||
+        endpoint.pathname.includes(',')
+      ) {
+        toast.error(t('Check the API address before importing into CC Switch.'))
+        return
+      }
+      const base =
+        endpoint.origin +
+        endpoint.pathname.replace(/\/+$/, '').replace(/\/v1(beta)?$/, '')
+      const brand =
+        typeof status?.system_name === 'string' && status.system_name.trim()
+      const models = await getTokenModels(key)
+      if (!button.isConnected) return
+      const link = buildCCSwitchImport(
+        base,
+        `${brand || endpoint.hostname} · ${apiKey.name}`,
+        key,
+        models
+      )
+      if (!link) {
+        toast.error(
+          t('This API key has no chat models compatible with CC Switch.')
+        )
+        return
+      }
+
+      window.open(link.url, '_self', 'noopener,noreferrer')
+      toast.info(
+        t('Confirm the {{app}} import in CC Switch.', { app: link.appName }),
+        {
+          action: {
+            label: t('Get CC Switch'),
+            onClick: () =>
+              window.open(
+                'https://github.com/farion1231/cc-switch/releases/latest',
+                '_blank',
+                'noopener,noreferrer'
+              ),
+          },
+        }
+      )
+    } catch (error) {
+      handleServerError(error, t('Failed to load models'))
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant='outline'
+            size='xs'
+            className='h-7'
+            onClick={handleCCSwitch}
+            disabled={
+              isLoading || importing || apiKey.status !== API_KEY_STATUS.ENABLED
+            }
+            aria-label={importLabel}
+            aria-busy={importing}
+          />
+        }
+      >
+        <span aria-hidden='true' className='inline-flex size-3.5 items-center'>
+          {importing ? <Spinner /> : <ArrowRightLeft size={14} />}
+        </span>
+        {t('CC Switch')}
+      </TooltipTrigger>
+      <TooltipContent>{importLabel}</TooltipContent>
+    </Tooltip>
   )
 }
 
