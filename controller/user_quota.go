@@ -72,6 +72,8 @@ func manageUserQuota(c *gin.Context, req ManageRequest) {
 	params["target_username"] = adjustment.Username
 	params["from"] = adjustment.Before
 	params["to"] = adjustment.After
+	// Manual increases are gifts. Postpaid limits use a separate ledger.
+	params["wallet_gift"] = adjustment.After > adjustment.Before
 	if req.Mode != "override" {
 		params["quota"] = req.Value
 	}

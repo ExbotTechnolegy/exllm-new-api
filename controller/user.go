@@ -505,6 +505,14 @@ func GetSelf(c *gin.Context) {
 		return
 	}
 	responseData := buildSelfUserData(user)
+	if c.Query("wallet") == "1" {
+		gift, giftErr := model.RemainingWalletGift(id, user.Quota)
+		if giftErr != nil {
+			common.SysError(common.LogText("wallet gift lookup failed for user %d: %s", id, giftErr))
+		} else {
+			responseData["remaining_gift_quota"] = gift
+		}
+	}
 	// The authenticated role is loaded from GetUserCache. It should equal the
 	// row role, but use it for capabilities so GetSelf and login/refresh remain
 	// consistent with the authorization decision made for this request.

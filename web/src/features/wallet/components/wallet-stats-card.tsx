@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next'
 
 import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
+import { formatQuotaWithCurrency } from '@/lib/currency'
 import { formatQuota } from '@/lib/format'
 
 import type { UserWalletData } from '../types'
@@ -50,6 +51,7 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
     label: string
     value: string
     description: string
+    gift?: boolean
     icon: typeof WalletCards
     tone: IconBadgeTone
   }[] = [
@@ -57,6 +59,7 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
       label: t('Current Balance'),
       value: formatQuota(props.user?.quota ?? 0),
       description: t('Remaining quota'),
+      gift: true,
       icon: WalletCards,
       tone: 'success',
     },
@@ -92,9 +95,22 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
           <div className='text-foreground mt-1.5 font-mono text-sm font-bold tracking-tight break-all tabular-nums sm:mt-2.5 sm:text-2xl'>
             {item.value}
           </div>
-          <div className='text-muted-foreground/60 mt-1 hidden text-xs md:block'>
-            {item.description}
-          </div>
+          {item.gift ? (
+            <div className='text-muted-foreground mt-1 text-xs break-words'>
+              {t('Gift balance included')}{' '}
+              <span className='font-medium tabular-nums'>
+                {formatQuotaWithCurrency(props.user?.remaining_gift_quota, {
+                  digitsLarge: 2,
+                  digitsSmall: 4,
+                  abbreviate: false,
+                })}
+              </span>
+            </div>
+          ) : (
+            <div className='text-muted-foreground/60 mt-1 hidden text-xs md:block'>
+              {item.description}
+            </div>
+          )}
         </div>
       ))}
     </div>

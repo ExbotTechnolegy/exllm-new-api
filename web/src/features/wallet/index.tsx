@@ -49,7 +49,7 @@ export function Wallet() {
   const fetchUser = useCallback(async () => {
     try {
       setUserLoading(true)
-      const response = await getSelf()
+      const response = await getSelf({ wallet: true })
       if (response.success && response.data) {
         setUser(response.data as UserWalletData)
       }
