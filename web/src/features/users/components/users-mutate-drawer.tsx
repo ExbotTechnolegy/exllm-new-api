@@ -99,6 +99,7 @@ import {
 } from '../lib'
 import { formatUserPhone } from '../lib/user-phone'
 import type { User } from '../types'
+import { PostpaidPanel } from './postpaid-panel'
 import { UserQuotaDialog } from './user-quota-dialog'
 import { useUsers } from './users-provider'
 
@@ -516,6 +517,9 @@ export function UsersMutateDrawer({
                     )}
                   />
 
+                  {open && currentRow && (
+                    <PostpaidPanel key={currentRow.id} userId={currentRow.id} />
+                  )}
                   <FormField
                     control={form.control}
                     name='remark'

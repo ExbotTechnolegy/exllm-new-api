@@ -33,8 +33,9 @@ type FundingSource interface {
 var ErrInsufficientWalletQuota = errors.New("wallet quota insufficient")
 
 type WalletFunding struct {
-	userId   int
-	consumed int // 实际预扣的用户额度
+	userId      int
+	consumed    int // 实际预扣的用户额度
+	postpaidRef string
 }
 
 func (w *WalletFunding) Source() string { return BillingSourceWallet }
@@ -42,6 +43,16 @@ func (w *WalletFunding) Source() string { return BillingSourceWallet }
 func (w *WalletFunding) PreConsume(amount int) error {
 	if amount <= 0 {
 		return nil
+	}
+	if w.postpaidRef != "" {
+		err := model.SetPostpaidUsage(w.userId, w.postpaidRef, w.consumed+amount, false)
+		if errors.Is(err, model.ErrPostpaidInsufficient) {
+			return ErrInsufficientWalletQuota
+		}
+		if err == nil {
+			w.consumed += amount
+		}
+		return err
 	}
 	reserved, err := model.TryReserveUserQuota(w.userId, amount)
 	if err != nil {
@@ -56,6 +67,9 @@ func (w *WalletFunding) PreConsume(amount int) error {
 }
 
 func (w *WalletFunding) Settle(delta int) error {
+	if w.postpaidRef != "" {
+		return model.SetPostpaidUsage(w.userId, w.postpaidRef, w.consumed+delta, true)
+	}
 	if delta == 0 {
 		return nil
 	}
@@ -68,6 +82,9 @@ func (w *WalletFunding) Settle(delta int) error {
 func (w *WalletFunding) Refund() error {
 	if w.consumed <= 0 {
 		return nil
+	}
+	if w.postpaidRef != "" {
+		return model.SetPostpaidUsage(w.userId, w.postpaidRef, 0, true)
 	}
 	// IncreaseUserQuota 是 quota += N 的非幂等操作，不能重试，否则会多退额度。
 	// 订阅的 RefundSubscriptionPreConsume 有 requestId 幂等保护所以可以重试。

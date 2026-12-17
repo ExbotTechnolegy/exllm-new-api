@@ -60,6 +60,14 @@ func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycom
 // SettleBilling — 后结算辅助函数
 // ---------------------------------------------------------------------------
 
+// PostpaidReference keeps asynchronous corrections tied to the original split.
+func (s *BillingSession) PostpaidReference() string {
+	if s.usesPostpaid() {
+		return s.relayInfo.RequestId
+	}
+	return ""
+}
+
 // SettleBilling 执行计费结算。如果 RelayInfo 上有 BillingSession 则通过 session 结算，
 // 否则回退到旧的 PostConsumeQuota 路径（兼容按次计费等场景）。
 func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuota int) error {

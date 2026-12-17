@@ -71,7 +71,7 @@ func SettleMidjourneyTaskBilling(relayInfo *relaycommon.RelayInfo, task *model.M
 		return false, errors.New("Midjourney task must be persisted before billing")
 	}
 
-	result, billingErr := postConsumeQuotaWithResult(relayInfo, task.Quota, 0, true)
+	result, billingErr := postConsumeQuotaWithResult(relayInfo, task.Quota, 0, true, task.PostpaidRef)
 	if !result.FundingApplied {
 		task.Quota = 0
 		task.TokenId = 0
@@ -99,7 +99,13 @@ func RefundMidjourneyQuota(ctx context.Context, task *model.Midjourney, reason s
 		return true
 	}
 
-	if err := model.IncreaseUserQuota(task.UserId, quota, false); err != nil {
+	var err error
+	if task.PostpaidRef != "" {
+		err = model.SetPostpaidUsage(task.UserId, task.PostpaidRef, 0, true)
+	} else {
+		err = model.IncreaseUserQuota(task.UserId, quota, false)
+	}
+	if err != nil {
 		logger.LogWarn(ctx, common.LogText("failed to refund Midjourney user quota, task %s: %s", task.MjId, err.Error()))
 		return false
 	}

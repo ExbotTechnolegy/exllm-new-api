@@ -121,6 +121,9 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 	if taskIsSubscription(task) {
 		return model.PostConsumeUserSubscriptionDelta(task.PrivateData.SubscriptionId, int64(delta))
 	}
+	if task.PrivateData.PostpaidRef != "" {
+		return model.SetPostpaidUsage(task.UserId, task.PrivateData.PostpaidRef, task.Quota+delta, true)
+	}
 	if delta > 0 {
 		return model.DecreaseUserQuota(task.UserId, delta, false)
 	}

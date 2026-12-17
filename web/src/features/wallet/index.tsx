@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
+import { PostpaidPanel } from '@/features/users/components/postpaid-panel'
 import { getSelf } from '@/lib/api'
 
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
@@ -90,6 +91,7 @@ export function Wallet() {
         <SectionPageLayout.Content>
           <div className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-5'>
             <WalletStatsCard user={user} loading={userLoading} />
+            {user && <PostpaidPanel selfId={user.id} />}
             <SubscriptionPlansCard
               topupInfo={topupInfo}
               userQuota={user?.quota}
