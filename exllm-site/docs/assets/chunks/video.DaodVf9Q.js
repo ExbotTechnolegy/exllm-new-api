@@ -8,6 +8,8 @@ const n=`<div class="api-reference-grid text-endpoint">
 </div>
 
 <EndpointAddress method="POST" path="/api/v1/video/generation" />
+<strong id="media-upload">上传图片、视频、音频</strong>　每次上传一份素材，使用视频分组的 Key。<br><code style="white-space:pre-wrap;overflow-wrap:anywhere">curl https://ai.exrobottech.com/v1/files -H "Authorization: Bearer $API_KEY" -F "file=@clip.mp4"</code><br>响应包含 <code>url</code>、<code>mime_type</code>、<code>bytes</code> 和 <code>expires_at</code>（Unix 秒）。链接有效期 1 小时，持有者可读取。默认单文件上限 64 MB，图片小于 30 MB。按模型限制分别上传后，把地址填到 JSON 的 <code>image_url.url</code>、<code>video_url.url</code> 或 <code>audio_url.url</code>。<a href="/docs/api/视频接口.md">下载完整接入示例（Python）</a>。<br><br><strong>本地图片直传</strong>　使用 <code>multipart/form-data</code>，由 cURL 自动设置请求头。<br><code style="white-space:pre-wrap;overflow-wrap:anywhere">curl https://ai.exrobottech.com/api/v1/video/generation -H "Authorization: Bearer $API_KEY" -F "model=volc05/seedance-2-0-tj" -F "prompt=镜头缓慢推进" -F "image=@photo.png"</code><br><code>image</code> 或 <code>first_frame</code> 指定首帧，可再传 <code>last_frame</code>。多图参考时改为重复传 <code>reference_image</code>，与首尾帧互斥。单图小于 30 MB，每次最多 32 个文件，同时受模型张数和请求体大小限制。HappyWan 和 Prime 必须提供提示词，平台为上传图片生成有效期 1 小时的临时链接供上游读取。<br><strong>复用生图结果</strong>　非流式生图加请求头 <code>X-Temporary-Image-URL: 1</code>，将 GPT 图片的 <code>data[0].url</code> 或 Gemini 图片部分的 <code>temporary_url</code> 填入下方 JSON 的 <code>content[].image_url.url</code>。持有临时链接即可读取图片。
+
 
 使用 Seedance 或 HappyWan 提交文字或参考素材，生成一个视频任务。保存返回的 \`data.task_id\`，用它[查询视频任务](./video-task.md)。
 

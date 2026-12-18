@@ -471,6 +471,26 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 	if err != nil {
 		return nil, err
 	}
+	// HappyWan consumes fetchable URLs for uploaded frames and references.
+	if a.plugin.Meta.Key == "exai-dianming" && strings.HasPrefix(c.ContentType(), "multipart/") {
+		request, _ := inlined.(map[string]any)
+		if request["model"] == "happywan-tj" || request["model"] == "happywan-prime-tj" {
+			items, _ := request["content"].([]any)
+			for _, raw := range items {
+				item, _ := raw.(map[string]any)
+				image, _ := item["image_url"].(map[string]any)
+				if image == nil {
+					continue
+				}
+				encoded, _ := image["url"].(string)
+				link, err := service.StoreTemporaryImage(c.Request.Context(), encoded)
+				if err != nil {
+					return nil, err
+				}
+				image["url"] = link
+			}
+		}
+	}
 	body, err := common.Marshal(inlined)
 	if err != nil {
 		return nil, err

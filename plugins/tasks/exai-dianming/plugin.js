@@ -33,14 +33,14 @@ export const meta = {
   key: "exai-dianming",
   name: { en: "Dianming Video", zh: "典名视频" },
   description: { en: "Generate Seedance and HappyWan videos from text and media references", zh: "通过典名接入 Seedance 和 HappyWan 视频生成" },
-  version: "2.1.0",
+  version: "2.2.0",
   author: { name: "EXAI" },
   baseUrl: "https://api.aa.com.cn",
   icon: "Doubao.Color",
   models: models,
   fetchMode: "per_task",
   routes: [
-    { method: "POST", path: "/api/v1/video/generation", type: "submit", models: models, decode: "createTask", render: "presentTask" },
+    { method: "POST", path: "/api/v1/video/generation", type: "submit", decode: "createTask", render: "presentTask" },
     { method: "GET", path: "/api/v1/task/:task_id", type: "query", render: "presentTask" },
   ],
   usageSchema: videoSchema(fullResolutions),
@@ -56,7 +56,7 @@ const fields = [
   "execution_expires_after", "safety_identifier", "output_format", "omni_reference_task_type",
 ];
 
-function createHappyWanTask(req) {
+function createHappyWanTask(req, multipart) {
   const allowed = ["model", "content", "resolution", "duration", "ratio", "omni_reference_task_type"];
   for (const key of Object.keys(req)) {
     if (!allowed.includes(key)) throw new Error("Unsupported HappyWan field: " + key);
@@ -78,7 +78,7 @@ function createHappyWanTask(req) {
     }
     if (!Object.keys(roles).includes(item.type) || !roles[item.type].includes(item.role)) throw new Error("Invalid media role");
     const media = item[item.type];
-    if (!media || typeof media.url !== "string" || !media.url.trim()) throw new Error("Missing media URL");
+    if (!multipart && (!media || typeof media.url !== "string" || !media.url.trim())) throw new Error("Missing media URL");
     counts[item.role]++;
   }
   if (!hasText) throw new Error("HappyWan requires a text prompt");
@@ -98,12 +98,67 @@ function createHappyWanTask(req) {
   return { kind: "submit", model: req.model, action: action, requestBody: body };
 }
 
+function videoForm(body) {
+  const req = { content: [] };
+  for (const key of Object.keys(body.fields || {})) {
+    const values = body.fields[key];
+    if (values.length !== 1) throw new Error(key + " must be provided once");
+    const value = values[0];
+    if (key === "prompt") {
+      req.content.push({ type: "text", text: value });
+    } else if (key === "duration" || key === "execution_expires_after") {
+      if (!/^-?\d+$/.test(value)) throw new Error(key + " must be an integer");
+      req[key] = Number(value);
+    } else if (key === "generate_audio" || key === "watermark") {
+      if (value !== "true" && value !== "false") throw new Error(key + " must be boolean");
+      req[key] = value === "true";
+    } else if (fields.includes(key) && key !== "content") {
+      req[key] = value;
+    } else {
+      throw new Error("Unsupported video form field: " + key);
+    }
+  }
+  const files = body.files || [];
+  if (!files.length) throw new Error("An image upload is required");
+  const frames = {};
+  const references = [];
+  const formats = ["jpeg", "png", "webp", "bmp", "tiff", "gif", "heic", "heif"];
+  let encodedBytes = 0;
+  for (const file of files) {
+    const role = file.field === "image" ? "first_frame" : file.field;
+    if (!["first_frame", "last_frame", "reference_image"].includes(role)) throw new Error("Unexpected image field: " + file.field);
+    let mime = (file.mimeType || "").split(";")[0].trim().toLowerCase();
+    if (!mime || mime === "application/octet-stream") {
+      const ext = file.filename.split(".").pop().toLowerCase();
+      mime = "image/" + (ext === "jpg" ? "jpeg" : ext);
+    }
+    if (!mime.startsWith("image/") || !formats.includes(mime.slice(6))) throw new Error("Unsupported image format");
+    if (!file.size || file.size >= 30 * 1024 * 1024) throw new Error("Each image must be non-empty and smaller than 30 MB");
+    encodedBytes += 4 * Math.ceil(file.size / 3);
+    const url = { __fileRef: file.ref, encoding: "dataUrl", mimeType: mime };
+    const item = { type: "image_url", role: role, image_url: { url: url } };
+    if (role === "reference_image") references.push(item);
+    else {
+      if (frames[role]) throw new Error("Duplicate " + role);
+      frames[role] = item;
+    }
+  }
+  if (frames.last_frame && !frames.first_frame) throw new Error("A last frame requires a first frame");
+  if (frames.first_frame && references.length) throw new Error("Frames cannot be mixed with reference images");
+  if (frames.first_frame) req.content.push(frames.first_frame);
+  if (frames.last_frame) req.content.push(frames.last_frame);
+  req.content = req.content.concat(references);
+  if (!happyWan.includes(req.model) && encodedBytes >= 64 * 1024 * 1024) throw new Error("Encoded images exceed the 64 MB request limit");
+  return req;
+}
+
 function createTask(ctx) {
-  const req = ctx.body.value;
-  if (ctx.body.kind !== "json" || !req || typeof req !== "object" || Array.isArray(req)) {
+  const multipart = ctx.body.kind === "multipart";
+  const req = multipart ? videoForm(ctx.body) : ctx.body.value;
+  if (!req || typeof req !== "object" || Array.isArray(req)) {
     throw new Error("A JSON object is required");
   }
-  if (happyWan.includes(req.model)) return createHappyWanTask(req);
+  if (happyWan.includes(req.model)) return createHappyWanTask(req, multipart);
   for (const key of Object.keys(req)) {
     if (!fields.includes(key)) throw new Error("Unsupported video field: " + key);
   }
@@ -140,7 +195,7 @@ function createTask(ctx) {
     }
     if (!["image_url", "video_url", "audio_url"].includes(item.type)) throw new Error("Unsupported content type");
     const media = item[item.type];
-    if (!media || typeof media.url !== "string" || !media.url.trim()) throw new Error("Missing media URL");
+    if (!multipart && (!media || typeof media.url !== "string" || !media.url.trim())) throw new Error("Missing media URL");
     if (item.type === "image_url") {
       images++;
       if (!item.role || item.role === "first_frame") firstFrame = true;

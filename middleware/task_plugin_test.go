@@ -3,6 +3,7 @@ package middleware
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -22,6 +23,8 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	builtinplugins "github.com/QuantumNous/new-api/plugins"
+	taskplugin "github.com/QuantumNous/new-api/relay/channel/task/jsplugin"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -29,6 +32,7 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 )
@@ -185,6 +189,109 @@ export function parseTaskResult() { return {status: "SUCCESS"}; }
 		require.True(t, exists)
 		assert.Equal(t, json.RawMessage(`{"model":"doc","zeta":1,"alpha":2}`), text)
 	})
+}
+
+func TestTemporaryGeneratedImageURLs(t *testing.T) {
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	for _, tc := range []struct{ body, path string }{
+		{`{"data":[{"b64_json":"` + png + `"}]}`, "data.0.url"},
+		{`{"candidates":[{"content":{"parts":[{"inlineData":{"data":"` + png + `"}}]}}]}`, "candidates.0.content.parts.0.temporary_url"},
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+		assert.Equal(t, tc.body, string(service.WithTemporaryImageURLs(c, []byte(tc.body))))
+		c.Request.Header.Set("X-Temporary-Image-URL", "1")
+		response := service.WithTemporaryImageURLs(c, []byte(tc.body))
+		link := gjson.GetBytes(response, tc.path).String()
+		require.Contains(t, link, "/v1/temporary-media/")
+		router := gin.New()
+		router.GET("/v1/temporary-media/:id", service.ServeTemporaryMedia)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, link, nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, png, base64.StdEncoding.EncodeToString(rec.Body.Bytes()))
+	}
+}
+
+func TestDianmingImageUpload(t *testing.T) {
+	source, err := builtinplugins.Source("exai-dianming")
+	require.NoError(t, err)
+	plugin, err := jsplugin.NewRegistry().RegisterFactory(source, jsplugin.Options{Key: "exai-dianming"})
+	require.NoError(t, err)
+	const path = "/api/v1/video/generation"
+	const modelName = "volc05/seedance-2-5-tj"
+	router := gin.New()
+	router.POST(path, pinTaskPluginRoute(plugin, 0), PrepareTaskPluginRoute(), func(c *gin.Context) {
+		info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ChannelBaseUrl: "https://api.aa.com.cn"}, TaskRelayInfo: &relaycommon.TaskRelayInfo{}}
+		adaptor := taskplugin.New(plugin)
+		adaptor.Init(info)
+		body, err := adaptor.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		_, err = io.Copy(c.Writer, body)
+		require.NoError(t, err)
+	})
+	for _, tc := range []struct {
+		name, duration         string
+		uploads, roles, images []string
+	}{
+		{"happywan-tj", "5", []string{"image"}, []string{"first_frame"}, nil},
+		{"happywan-prime-tj", "5", []string{"reference_image"}, []string{"reference_image"}, nil},
+		{"image", "5", []string{"image"}, []string{"first_frame"}, []string{"YQ=="}},
+		{"frames", "5", []string{"last_frame", "first_frame"}, []string{"first_frame", "last_frame"}, []string{"Yg==", "YQ=="}},
+		{"references", "5", []string{"reference_image", "reference_image"}, []string{"reference_image", "reference_image"}, []string{"YQ==", "Yg=="}},
+		{"duration limit", "31", []string{"image"}, nil, nil},
+		{"mixed roles", "5", []string{"image", "reference_image"}, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			writer := multipart.NewWriter(&buf)
+			wan := strings.HasPrefix(tc.name, "happywan")
+			selected := modelName
+			if wan {
+				selected = tc.name
+			}
+			require.NoError(t, writer.WriteField("model", selected))
+			require.NoError(t, writer.WriteField("prompt", "a boat"))
+			require.NoError(t, writer.WriteField("duration", tc.duration))
+			if !wan {
+				require.NoError(t, writer.WriteField("generate_audio", "false"))
+			}
+			for i, field := range tc.uploads {
+				part, err := writer.CreateFormFile(field, "photo.png")
+				require.NoError(t, err)
+				payload := []byte{byte('a' + i)}
+				if wan {
+					payload = []byte("\x89PNG\r\n\x1a\n")
+				}
+				_, err = part.Write(payload)
+				require.NoError(t, err)
+			}
+			require.NoError(t, writer.Close())
+			req := httptest.NewRequest(http.MethodPost, path, &buf)
+			req.Header.Set("Content-Type", writer.FormDataContentType())
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if tc.roles == nil {
+				require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+				return
+			}
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			var body map[string]any
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &body))
+			if wan {
+				assert.Equal(t, tc.roles[0], gjson.GetBytes(rec.Body.Bytes(), "content.1.role").String())
+				assert.Contains(t, gjson.GetBytes(rec.Body.Bytes(), "content.1.image_url.url").String(), "/v1/temporary-media/")
+				return
+			}
+			assert.Equal(t, false, body["generate_audio"])
+			assert.EqualValues(t, 5, body["duration"])
+			content := []any{map[string]any{"type": "text", "text": "a boat"}}
+			for i, role := range tc.roles {
+				content = append(content, map[string]any{"type": "image_url", "role": role, "image_url": map[string]any{"url": "data:image/png;base64," + tc.images[i]}})
+			}
+			assert.Equal(t, content, body["content"])
+		})
+	}
 }
 
 func TestPrepareTaskPluginNativeRoutePassesMultipartToDecoder(t *testing.T) {

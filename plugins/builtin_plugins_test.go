@@ -216,7 +216,7 @@ func TestDianmingVideo(t *testing.T) {
 	submit, ok := generation.LookupDeclaredRoute("POST", "/api/v1/video/generation")
 	require.True(t, ok)
 	require.Same(t, plugin, submit.Plugin)
-	assert.ElementsMatch(t, []string{"volc05/seedance-2-0-tj", "volc05/seedance-2-0-fast-tj", "volc05/seedance-2-0-mini-tj", "volc05/seedance-2-5-tj", "happywan-tj", "happywan-prime-tj"}, submit.Route.Models)
+	assert.ElementsMatch(t, []string{"volc05/seedance-2-0-tj", "volc05/seedance-2-0-fast-tj", "volc05/seedance-2-0-mini-tj", "volc05/seedance-2-5-tj", "happywan-tj", "happywan-prime-tj"}, plugin.Meta.Models)
 	query, ok := generation.LookupDeclaredRoute("GET", "/api/v1/task/:task_id")
 	require.True(t, ok)
 	require.Same(t, plugin, query.Plugin)
