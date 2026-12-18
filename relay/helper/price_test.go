@@ -267,6 +267,7 @@ func TestModelPriceHelperRequestBillingRatiosOnlyApplyToFixedPrice(t *testing.T)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
 			ctx.Set("group", "default")
 			info := &relaycommon.RelayInfo{
 				OriginModelName: tt.model,
@@ -290,6 +291,7 @@ func TestModelPriceHelperRequestBillingRatiosOnlyApplyToFixedPrice(t *testing.T)
 
 	newInfo := func(model string) (*gin.Context, *relaycommon.RelayInfo) {
 		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
 		ctx.Set("group", "default")
 		return ctx, &relaycommon.RelayInfo{
 			OriginModelName: model,

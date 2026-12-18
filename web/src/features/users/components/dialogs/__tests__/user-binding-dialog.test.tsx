@@ -311,7 +311,7 @@ describe('UserBindingDialog shared status updates', () => {
       renderWithQueryClient(
         <UserBindingDialog open userId={7} onOpenChange={() => undefined} />
       )
-      await waitFor(() => expect(get).toHaveBeenCalledWith('/api/status'))
+      await waitFor(() => expect(get).toHaveBeenCalledWith('/api/status', undefined))
       expect(screen.queryByText('bound-user (ID: 7)')).not.toBeInTheDocument()
       await act(async () => {
         if (outcome === 'success') {

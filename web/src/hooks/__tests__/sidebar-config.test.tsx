@@ -106,6 +106,7 @@ describe('security sidebar visibility', () => {
         ?.items.map((item) => item.title)
     ).toEqual([
       'Recharge',
+      'Recharge records',
       'Wallet',
       'Invoice management',
       'Profile',
