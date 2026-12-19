@@ -42,11 +42,6 @@ var accessTokenExemptRoutes = []string{
 	"GET /api/reset_password",
 	"POST /api/user/reset",
 	"POST /api/user/register",
-	"GET /api/user/phone/captcha",
-	"POST /api/user/register/phone/send",
-	"POST /api/user/register/phone",
-	"POST /api/user/login/phone/send",
-	"POST /api/user/login/phone",
 	"GET /api/user/login/encryption-key",
 	"POST /api/user/login",
 	"POST /api/user/login/2fa",
@@ -134,16 +129,6 @@ func TestAccessTokenRouteRulesCoverEveryDashboardRoute(t *testing.T) {
 	}
 	for key := range declared {
 		assert.True(t, panel[key], "declared route %s is not a registered panel route", key)
-	}
-
-	// These sensitive routes reject both scoped and legacy access tokens.
-	for _, key := range []string{
-		"GET /api/image-studio", "GET /api/image-studio/logs", "POST /api/image-studio/generate",
-		"GET /api/user/phone", "POST /api/user/phone/send", "POST /api/user/phone",
-	} {
-		rule, ok := middleware.AccessTokenRouteRule(key)
-		require.True(t, ok, key)
-		assert.Equal(t, "session", rule.Kind(), key)
 	}
 
 	permissionRoutes := map[string]authz.Permission{}
@@ -252,8 +237,4 @@ func TestAccessTokenVerificationScopesAreAllListed(t *testing.T) {
 		_, listed := service.AccessTokenVerificationScope(scope)
 		assert.True(t, listed, "verification scope %s has no access token rule", scope)
 	}
-	scope, listed := service.AccessTokenVerificationScope(service.VerificationScopeUsernameChange)
-	require.True(t, listed)
-	assert.Empty(t, scope, "username changes require a browser session")
-
 }

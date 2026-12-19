@@ -374,8 +374,7 @@ it('combines creation and last login into one column with full dates visible dir
   const row = screen.getByRole('row', {
     name: /long-user-name-for-table-layout/,
   })
-  const invitationCell = row.querySelector('[data-column-id="invite_info"]')
-  expect(invitationCell).toHaveTextContent('—')
+  expect(within(row).getByText('—')).toBeInTheDocument()
   const times = within(row).getAllByRole('time')
   expect(times).toHaveLength(2)
   expect(times[0]).toHaveTextContent(

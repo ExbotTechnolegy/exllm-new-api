@@ -58,14 +58,6 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/verify/methods":             accessTokenAnyRule,
 	"POST /api/verify":                    accessTokenAnyRule,
 
-	// These routes require a browser session, including for legacy tokens.
-	"GET /api/image-studio":           accessTokenSessionRule,
-	"GET /api/image-studio/logs":      accessTokenSessionRule,
-	"POST /api/image-studio/generate": accessTokenSessionRule,
-	"GET /api/user/phone":             accessTokenSessionRule,
-	"POST /api/user/phone/send":       accessTokenSessionRule,
-	"POST /api/user/phone":            accessTokenSessionRule,
-
 	// router/api-router.go: /api/user (self)
 	"GET /api/user/sessions":                            accessTokenSessionRule,
 	"DELETE /api/user/sessions/:sid":                    accessTokenSessionRule,

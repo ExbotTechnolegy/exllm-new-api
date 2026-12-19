@@ -501,8 +501,6 @@ var reservedRouteNamespaces = []string{
 	"/profile",
 	"/purchase",
 	"/invoices",
-	"/image-studio",
-	"/recharge-records",
 	"/redemption-codes",
 	"/request-processing",
 	"/security",
