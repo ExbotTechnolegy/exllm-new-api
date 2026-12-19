@@ -1,6 +1,8 @@
 package router
 
 import (
+	"bytes"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,6 +16,57 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestTemporaryMediaUpload(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.Create(&model.User{Id: 92, Username: "media-user", Status: common.UserStatusEnabled, Group: "default", Quota: 100}).Error)
+	require.NoError(t, model.DB.Create(&model.Token{UserId: 92, Key: "mediaupload", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}).Error)
+	engine := gin.New()
+	SetRelayRouter(engine)
+	unauthorized := httptest.NewRecorder()
+	engine.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodPost, "/v1/files", nil))
+	require.Equal(t, http.StatusUnauthorized, unauthorized.Code)
+	for _, tc := range []struct{ name, data, kind string }{
+		{"photo.png", "\x89PNG\r\n\x1a\n", "image/png"},
+		{"clip.mp4", "\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isommp42", "video/mp4"},
+		{"voice.wav", "RIFF1234WAVEfmt ", "audio/wav"},
+		{"invalid.png", "<html>wrong</html>", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			writer := multipart.NewWriter(&buf)
+			part, err := writer.CreateFormFile("file", tc.name)
+			require.NoError(t, err)
+			_, err = part.Write([]byte(tc.data))
+			require.NoError(t, err)
+			require.NoError(t, writer.Close())
+			req := httptest.NewRequest(http.MethodPost, "/v1/files", &buf)
+			req.Header.Set("Content-Type", writer.FormDataContentType())
+			req.Header.Set("Authorization", "Bearer sk-mediaupload")
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(rec, req)
+			if tc.kind == "" {
+				require.Equal(t, http.StatusUnsupportedMediaType, rec.Code)
+				return
+			}
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			var result struct {
+				URL     string
+				MIME    string `json:"mime_type"`
+				Expires int64  `json:"expires_at"`
+			}
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &result))
+			assert.Equal(t, tc.kind, result.MIME)
+			require.Positive(t, result.Expires)
+			get := httptest.NewRequest(http.MethodGet, result.URL, nil)
+			get.Header.Set("Range", "bytes=0-3")
+			content := httptest.NewRecorder()
+			engine.ServeHTTP(content, get)
+			require.Equal(t, http.StatusPartialContent, content.Code)
+			assert.Equal(t, tc.data[:4], content.Body.String())
+		})
+	}
+}
 
 func TestGetOpenAIVideoRouteRendersJimengTask(t *testing.T) {
 	gin.SetMode(gin.TestMode)

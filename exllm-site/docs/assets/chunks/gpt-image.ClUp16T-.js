@@ -8,6 +8,8 @@ const n=`<div class="api-reference-grid text-endpoint">
 </div>
 
 <EndpointAddress method="POST" path="/v1/images/generations" example="#request-example" />
+<strong>把生成图用于视频</strong>　非流式请求加上 <code>X-Temporary-Image-URL: 1</code>，从含图片的 <code>data[].url</code> 读取链接，填入视频请求的 <code>content[].image_url.url</code>。平台临时链接有效期 1 小时，持有链接即可读取。已有上游链接按上游时限使用。若未返回链接，可将原图保存后通过视频接口直传。
+
 
 用文字生成一张图片，或上传参考图进行编辑。在 [API 密钥](https://ai.exrobottech.com/keys) 中为 OpenAI 选择 **ChatGPT Image - 生图**（<code>chatgpt-image</code>），并确认账号有可用余额。[查看 GPT Image 2 单价](https://ai.exrobottech.com/pricing/gpt-image-2?group=chatgpt-image)。
 
