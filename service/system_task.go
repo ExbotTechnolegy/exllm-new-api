@@ -17,13 +17,10 @@ import (
 const (
 	// systemTaskRunnerIdleInterval is the fallback poll interval used to pick up
 	// tasks created on other nodes and mark expired leases failed.
-	systemTaskRunnerIdleInterval = 15 * time.Second
+	systemTaskRunnerIdleInterval = 5 * time.Second
 	systemTaskLockTTL            = 60 * time.Second
 	logCleanupBatchSize          = 100
 
-	// systemTaskSchedulerInterval throttles how often the scheduler/stale-lock
-	// pass runs, independent of how often the runner wakes to claim tasks.
-	systemTaskSchedulerInterval = 15 * time.Second
 	systemTaskStaleLockInterval = 30 * time.Second
 )
 
@@ -133,9 +130,8 @@ func StartSystemTaskRunner() {
 			ticker := time.NewTicker(systemTaskRunnerIdleInterval)
 			defer ticker.Stop()
 
-			var lastScheduler time.Time
 			var lastStaleLockCleanup time.Time
-			runPass := func() {
+			runPass := func(schedule bool) {
 				// The scheduler/stale-lock pass is throttled independently of the
 				// claim pass: wakeups (e.g. a manual log cleanup) should claim
 				// immediately without re-running the scheduler every time.
@@ -146,21 +142,21 @@ func StartSystemTaskRunner() {
 						logger.LogWarn(context.Background(), common.LogText("system task stale lock cleanup failed: %v", err))
 					}
 				}
-				if now.Sub(lastScheduler) >= systemTaskSchedulerInterval {
-					lastScheduler = now
+				if schedule {
 					runSystemTaskScheduler()
 				}
 				runSystemTaskClaimPass(runnerID)
 				finishAppliedSyncTasks()
 			}
 
-			runPass()
+			runPass(true)
 			for {
 				select {
 				case <-ticker.C:
+					runPass(true)
 				case <-systemTaskWakeup:
+					runPass(false)
 				}
-				runPass()
 			}
 		})
 	})
