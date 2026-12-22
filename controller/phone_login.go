@@ -56,7 +56,7 @@ func PhoneLogin(c *gin.Context) {
 		return
 	}
 	user, err := model.GetSelfUserById(proof.LoginUserID)
-	if err != nil || proof.LoginAuthVersion <= 0 || user.Status != common.UserStatusEnabled || user.Role != common.RoleCommonUser || user.AuthVersion != proof.LoginAuthVersion {
+	if err != nil || !proof.MatchesLoginUser(user) {
 		if common.RegisterEnabled && service.PhoneRegistrationEnabled() {
 			claimed, deleted, err := model.PhoneIdentityRegistrationState(proof.Subject)
 			if err == nil && deleted {

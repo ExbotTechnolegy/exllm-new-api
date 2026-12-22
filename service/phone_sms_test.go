@@ -14,16 +14,59 @@ type testPhoneSMSProvider struct {
 	pass   bool
 	checks int
 	sends  int
+	outID  string
 }
 
-func (provider *testPhoneSMSProvider) send(context.Context, string, string, string) error {
+func (provider *testPhoneSMSProvider) send(_ context.Context, _, outID, _ string) error {
 	provider.sends++
+	provider.outID = outID
 	return nil
 }
 
 func (provider *testPhoneSMSProvider) check(_ context.Context, _, outID, code string) bool {
 	provider.checks++
-	return provider.pass && outID == "test-reference" && code == "000001"
+	return provider.pass && outID == provider.outID && code == "000001"
+}
+
+func TestPhoneSMSLoginAfterPromotion(t *testing.T) {
+	user := setupAuthSessionTestDB(t)
+	t.Setenv("EXAI_PHONE_BINDING_KEY", "test-key-not-used-outside-this-test")
+	const phone = "19900000000"
+	_, subject, err := PhoneSubject(phone)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.AutoMigrate(&model.ExternalIdentityClaim{}, &model.TwoFA{}, &model.PasskeyCredential{}))
+	require.NoError(t, model.DB.Create(&model.ExternalIdentityClaim{
+		Provider: PhoneBindingProvider, Subject: subject, UserId: user.Id,
+	}).Error)
+
+	provider := &testPhoneSMSProvider{pass: true}
+	requestCode := func() PhoneSMSVerification {
+		t.Helper()
+		token, err := startPhoneSMS(t.Context(), provider, phone, model.AuthFlowIntentLogin, AuthIdentity{})
+		require.NoError(t, err)
+		match, proof, err := verifyPhoneSMS(t.Context(), provider, phone, "000001", token, model.AuthFlowIntentLogin, AuthIdentity{})
+		require.NoError(t, err)
+		_, err = model.ConsumeAuthFlow(token, match)
+		require.NoError(t, err)
+		return proof
+	}
+	before := requestCode()
+	require.True(t, before.MatchesLoginUser(user))
+	user.Role = common.RoleAdminUser
+	require.NoError(t, user.Update(false))
+	require.False(t, before.MatchesLoginUser(user))
+
+	after := requestCode()
+	require.True(t, after.MatchesLoginUser(user))
+	require.NoError(t, model.DB.Create(&model.TwoFA{UserId: user.Id, IsEnabled: true}).Error)
+	challenge, err := StartLoginVerification(user, model.LoginMethodPhoneSMS, nil)
+	require.NoError(t, err)
+	require.NotNil(t, challenge)
+	require.True(t, challenge.RequireVerification)
+
+	user.Role = common.RoleRootUser
+	require.NoError(t, user.Update(false))
+	require.Zero(t, requestCode().LoginUserID)
 }
 
 func TestPhoneSMSFlowEnforcesPurposeExpiryAndOneTimeUse(t *testing.T) {
@@ -54,7 +97,7 @@ func TestPhoneSMSFlowEnforcesPurposeExpiryAndOneTimeUse(t *testing.T) {
 		return token
 	}
 	token := newFlow()
-	provider := &testPhoneSMSProvider{pass: true}
+	provider := &testPhoneSMSProvider{pass: true, outID: "test-reference"}
 	_, _, err = verifyPhoneSMS(ctx, provider, number, "000001", token, model.AuthFlowIntentBind, AuthIdentity{})
 	require.ErrorIs(t, err, ErrPhoneSMSInvalid)
 	require.Zero(t, provider.checks)
@@ -102,7 +145,7 @@ func TestPhoneRegistrationSMSRejectsWrongExpiredAndUsedCodes(t *testing.T) {
 		Payload: string(payload), ExpiresAt: time.Now().Add(PhoneSMSValidity),
 	})
 	require.NoError(t, err)
-	provider := &testPhoneSMSProvider{pass: true}
+	provider := &testPhoneSMSProvider{pass: true, outID: "test-reference"}
 	ctx := context.Background()
 
 	_, _, err = verifyPhoneSMS(ctx, provider, phone, "000001", token, model.AuthFlowIntentLogin, AuthIdentity{})

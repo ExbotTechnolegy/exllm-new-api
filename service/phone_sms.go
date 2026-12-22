@@ -66,6 +66,17 @@ type PhoneSMSVerification struct {
 	LoginAuthVersion int64  `json:"login_auth_version,omitempty"`
 }
 
+func canLoginWithPhone(user *model.User) bool {
+	return user.Status == common.UserStatusEnabled &&
+		(user.Role == common.RoleCommonUser || user.Role == common.RoleAdminUser)
+}
+
+func (proof PhoneSMSVerification) MatchesLoginUser(user *model.User) bool {
+	return user != nil && proof.LoginUserID > 0 && proof.LoginUserID == user.Id &&
+		proof.LoginAuthVersion > 0 && proof.LoginAuthVersion == user.AuthVersion &&
+		canLoginWithPhone(user)
+}
+
 type phoneSMSChallenge struct {
 	PhoneSMSVerification
 	OutID    string       `json:"out_id"`
@@ -183,7 +194,7 @@ func startPhoneSMS(ctx context.Context, provider phoneSMSProvider, rawPhone, int
 			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 				return "", ErrPhoneSMSUnavailable
 			}
-			if err == nil && user.Status == common.UserStatusEnabled && user.Role == common.RoleCommonUser {
+			if err == nil && canLoginWithPhone(&user) {
 				verification.LoginUserID, verification.LoginAuthVersion = user.Id, user.AuthVersion
 			}
 		}
