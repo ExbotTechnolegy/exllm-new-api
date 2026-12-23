@@ -14,8 +14,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
+	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 )
 
@@ -24,6 +26,16 @@ const maxInvoicePDFBytes = 900 * 1024
 
 var invoiceTaxNumber = regexp.MustCompile(`^[A-Z0-9]{15,20}$`)
 var invoiceMerchantReference = regexp.MustCompile(`^[A-Za-z0-9_-]{6,64}$`)
+var invoiceEmails singleflight.Group
+
+func validInvoiceEmail(email string) bool {
+	if len(email) > 254 || strings.ContainsAny(email, ";\r\n\x00") {
+		return false
+	}
+	address, err := mail.ParseAddress(email)
+	_, domain, _ := strings.Cut(email, "@")
+	return err == nil && address.Address == email && strings.Contains(domain, ".")
+}
 
 func invoiceError(c *gin.Context, err error) {
 	switch {
@@ -54,9 +66,7 @@ func CreateRechargeInvoice(c *gin.Context) {
 		return
 	}
 	req.RecipientEmail = strings.TrimSpace(req.RecipientEmail)
-	address, err := mail.ParseAddress(req.RecipientEmail)
-	_, domain, _ := strings.Cut(req.RecipientEmail, "@")
-	if err != nil || address.Address != req.RecipientEmail || len(req.RecipientEmail) > 254 || !strings.Contains(domain, ".") {
+	if !validInvoiceEmail(req.RecipientEmail) {
 		common.ApiErrorMsg(c, "请填写有效的接收邮箱")
 		return
 	}
@@ -169,8 +179,51 @@ func ReviewRechargeInvoice(issue bool) gin.HandlerFunc {
 			invoiceError(c, err)
 			return
 		}
+		if issue {
+			// Issuance has committed. A mail failure can be retried without reissuing the PDF.
+			err := sendRechargeInvoiceEmail(id, revision)
+			if err != nil {
+				common.SysError(common.LogText("Failed to email invoice %d", id))
+			}
+			common.ApiSuccess(c, gin.H{"email_sent": err == nil})
+			return
+		}
 		common.ApiSuccess(c, nil)
 	}
+}
+
+func sendRechargeInvoiceEmail(id, revision int) error {
+	invoice, err := model.GetRechargeInvoiceForEmail(id, revision)
+	if err != nil {
+		return err
+	}
+	if !validInvoiceEmail(invoice.RecipientEmail) || len(invoice.PDF) == 0 {
+		return errors.New("missing invoice PDF or invalid recipient")
+	}
+	_, err, _ = invoiceEmails.Do(fmt.Sprintf("%d:%d", id, revision), func() (any, error) {
+		lang := model.GetUserLanguage(invoice.UserId)
+		if lang == "" && common.DefaultLanguage == "" {
+			lang = i18n.LangZhCN
+		}
+		subject := i18n.Translate(lang, i18n.MsgEmailInvoiceSubject, map[string]any{"SystemName": common.SystemName})
+		content := i18n.Translate(lang, i18n.MsgEmailInvoiceBody)
+		return nil, common.SendEmailWithPDF(subject, invoice.RecipientEmail, content, fmt.Sprintf("invoice-%d.pdf", id), invoice.PDF)
+	})
+	return err
+}
+
+func ResendRechargeInvoice(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("invoice_id"))
+	revision, _ := strconv.Atoi(c.Query("revision"))
+	if id <= 0 || revision <= 0 {
+		common.ApiErrorT(c, "Invalid request")
+		return
+	}
+	if err := sendRechargeInvoiceEmail(id, revision); err != nil {
+		common.ApiErrorT(c, "Failed to email the invoice.")
+		return
+	}
+	common.ApiSuccess(c, nil)
 }
 
 func DownloadRechargeInvoice(c *gin.Context) {

@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -149,6 +150,7 @@ func TestRechargeInvoicePDFRequiresOwnershipAndFinanceRole(t *testing.T) {
 	router.POST("/self/invoices", middleware.UserAuth(), CreateRechargeInvoice)
 	router.GET("/self/invoices/:invoice_id/pdf", middleware.UserAuth(), middleware.DisableCache(), DownloadRechargeInvoice)
 	router.POST("/invoices/:invoice_id/issue", middleware.AdminAuth(), ReviewRechargeInvoice(true))
+	router.POST("/invoices/:invoice_id/resend", middleware.AdminAuth(), ResendRechargeInvoice)
 	run := func(method, url, auth, contentType string, payload []byte) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, url, bytes.NewReader(payload))
@@ -168,7 +170,29 @@ func TestRechargeInvoicePDFRequiresOwnershipAndFinanceRole(t *testing.T) {
 	require.EqualValues(t, 450, invoice.PaidCents)
 	url := fmt.Sprintf("/self/invoices/%d/pdf", invoice.Id)
 	issue := fmt.Sprintf("/invoices/%d/issue?revision=1", invoice.Id)
+	resend := fmt.Sprintf("/invoices/%d/resend?revision=1", invoice.Id)
 	pdf := []byte("%PDF-1.7\n%%EOF\n")
+	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "test-key", "ResendFrom": "sender@example.com"})
+	var deliveries int
+	http.DefaultTransport = emailHTTPTransport(func(request *http.Request) (*http.Response, error) {
+		deliveries++
+		var body struct {
+			To          []string `json:"to"`
+			Attachments []struct {
+				Filename string `json:"filename"`
+				Content  []byte `json:"content"`
+			} `json:"attachments"`
+		}
+		require.NoError(t, common.DecodeJson(request.Body, &body))
+		assert.Equal(t, []string{"billing@example.com"}, body.To)
+		require.Len(t, body.Attachments, 1)
+		assert.Equal(t, fmt.Sprintf("invoice-%d.pdf", invoice.Id), body.Attachments[0].Filename)
+		assert.Equal(t, pdf, body.Attachments[0].Content)
+		if deliveries == 1 {
+			return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"id":"invoice-email"}`))}, nil
+	})
 	publish := func(token string, file []byte) *httptest.ResponseRecorder {
 		var body bytes.Buffer
 		form := multipart.NewWriter(&body)
@@ -186,7 +210,19 @@ func TestRechargeInvoicePDFRequiresOwnershipAndFinanceRole(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, publish(otherToken, pdf).Code)
 	bad := publish(adminToken, []byte("<html></html>"))
 	require.Contains(t, bad.Body.String(), `"success":false`)
-	require.Equal(t, http.StatusOK, publish(adminToken, pdf).Code)
+	require.Contains(t, run("POST", resend, adminToken, "", nil).Body.String(), `"success":false`)
+	require.Zero(t, deliveries)
+	issued := publish(adminToken, pdf)
+	require.Contains(t, issued.Body.String(), `"success":true`)
+	require.Contains(t, issued.Body.String(), `"email_sent":false`)
+	require.Equal(t, 1, deliveries)
+	require.Equal(t, http.StatusConflict, publish(adminToken, pdf).Code)
+	require.Equal(t, http.StatusForbidden, run("POST", resend, ownerToken, "", nil).Code)
+	require.Contains(t, run("POST", resend+"0", adminToken, "", nil).Body.String(), `"success":false`)
+	require.Equal(t, 1, deliveries)
+	attempt := run("POST", resend, adminToken, "application/json", []byte(`{"recipient_email":"other@example.com"}`))
+	require.Contains(t, attempt.Body.String(), `"success":true`)
+	require.Equal(t, 2, deliveries)
 	require.NoError(t, model.DB.First(&invoice, invoice.Id).Error)
 	assert.Equal(t, admin.Id, invoice.ReviewedBy)
 	require.Equal(t, http.StatusUnauthorized, run("GET", url, "", "", nil).Code)
@@ -339,6 +375,13 @@ func TestRechargeInvoiceRecipientDetails(t *testing.T) {
 			assert.Equal(t, goodEmail, invoice.RecipientEmail)
 			assert.Empty(t, invoice.TaxNumber)
 			assert.EqualValues(t, 1290, invoice.PaidCents)
+			pdf := []byte("%PDF-1.7\n%%EOF\n")
+			require.NoError(t, model.ReviewRechargeInvoice(invoice.Id, invoice.Revision, 2, "", pdf, model.InvoicePaymentProof{}))
+			issued, err := model.GetRechargeInvoiceForEmail(invoice.Id, invoice.Revision)
+			require.NoError(t, err)
+			assert.Equal(t, invoice.UserId, issued.UserId)
+			assert.Equal(t, goodEmail, issued.RecipientEmail)
+			assert.Equal(t, pdf, issued.PDF)
 
 			newOrder := model.TopUp{UserId: order.UserId, TradeNo: "EXAI-SYNTHETIC-39",
 				Status: common.TopUpStatusSuccess, PaymentMethod: "wxpay", PaymentProvider: model.PaymentProviderEpay}

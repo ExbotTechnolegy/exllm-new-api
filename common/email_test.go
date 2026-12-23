@@ -2,21 +2,28 @@ package common
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"math/big"
+	"mime"
+	"mime/multipart"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -450,6 +457,40 @@ func TestSendEmailSkipsAuthWhenCredentialsAreEmpty(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for SMTP DATA")
 	}
+}
+
+func TestSendEmailWithPDFPreservesAttachment(t *testing.T) {
+	server := newFakeSMTPServerWithSTARTTLSAdvertisement(t, false)
+	defer server.close()
+	withSMTPSettings(t)
+	SMTPServer, SMTPPort = server.host, server.port
+	SMTPSSLEnabled, SMTPStartTLSEnabled = false, false
+	SMTPFrom, SMTPAccount, SMTPToken = "sender@example.com", "", ""
+	pdf := bytes.Join([][]byte{[]byte("%PDF-1.7"), bytes.Repeat([]byte{0xff, 0, 0x0a}, 42), []byte("%%EOF")}, []byte("\n"))
+	const body = "<p>请查收附件中的 PDF 发票。</p>"
+	require.NoError(t, SendEmailWithPDF("充值发票", "recipient@example.com", body, "invoice-3.pdf", pdf))
+	message, err := mail.ReadMessage(strings.NewReader(<-server.messages))
+	require.NoError(t, err)
+	assert.Equal(t, "recipient@example.com", message.Header.Get("To"))
+	kind, params, err := mime.ParseMediaType(message.Header.Get("Content-Type"))
+	require.NoError(t, err)
+	require.Equal(t, "multipart/mixed", kind)
+	reader := multipart.NewReader(message.Body, params["boundary"])
+	html, err := reader.NextPart()
+	require.NoError(t, err)
+	decoded, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, html))
+	require.NoError(t, err)
+	assert.Equal(t, body, string(decoded))
+	attachment, err := reader.NextPart()
+	require.NoError(t, err)
+	assert.Equal(t, "invoice-3.pdf", attachment.FileName())
+	assert.Equal(t, "application/pdf", attachment.Header.Get("Content-Type"))
+	assert.Equal(t, "base64", attachment.Header.Get("Content-Transfer-Encoding"))
+	decoded, err = io.ReadAll(base64.NewDecoder(base64.StdEncoding, attachment))
+	require.NoError(t, err)
+	assert.Equal(t, pdf, decoded)
+	_, err = reader.NextPart()
+	assert.ErrorIs(t, err, io.EOF)
 }
 
 func TestSendEmailSkipsAuthWhenCredentialsAreIncomplete(t *testing.T) {

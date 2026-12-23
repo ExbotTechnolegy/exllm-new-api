@@ -21,15 +21,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { z } from 'zod'
 
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Dialog } from '@/components/dialog'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { formatTimestamp } from '@/features/wallet/lib/billing'
+import { formatPaidCents, formatTimestamp } from '@/features/wallet/lib/billing'
 import type { ApiResponse } from '@/features/wallet/types'
 import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -78,10 +80,6 @@ const requestSchema = z
       /^[a-z0-9]{15,20}$/i.test(data.taxNumber),
     { path: ['taxNumber'] }
   )
-
-export function formatPaidCents(cents: number) {
-  return `¥${(cents / 100).toFixed(2)}`
-}
 
 export type ApplicationOrder = {
   id: number
@@ -247,6 +245,7 @@ export function InvoiceRequestDialog({
             </p>
           )}
           <p className='text-muted-foreground text-xs'>
+            {t('We will email the PDF when your invoice is issued.')}{' '}
             {t('Download the issued invoice from Invoice management.')}
           </p>
         </div>
@@ -295,14 +294,26 @@ function ReviewInvoiceDialog({
           formData.append('paid_amount', paidAmount.trim())
           formData.append('payment_reference', paymentReference.trim())
         }
-        requireServerSuccess((await api.post(url, formData)).data)
-        return
+        const result = await api.post<ApiResponse<{ email_sent: boolean }>>(
+          url,
+          formData
+        )
+        return requireServerSuccess(result.data).data?.email_sent
       }
       requireServerSuccess(
         (await api.post(url, { reason: reason.trim() })).data
       )
     },
-    onSuccess: async () => {
+    onSuccess: async (emailSent) => {
+      if (emailSent) {
+        toast.success(t('Invoice email sent'))
+      } else if (emailSent === false && invoice.recipient_email) {
+        toast.warning(
+          t(
+            'Invoice issued, but the email failed. You can resend it from All invoice requests.'
+          )
+        )
+      }
       await queryClient.invalidateQueries({ queryKey: ['wallet-invoices'] })
       close()
     },
@@ -375,6 +386,13 @@ function ReviewInvoiceDialog({
               >
                 {t('PDF, up to 900 KB')}
               </p>
+              {invoice.recipient_email && (
+                <p className='text-muted-foreground text-sm break-all'>
+                  {t('The invoice PDF will be sent to {{email}}.', {
+                    email: invoice.recipient_email,
+                  })}
+                </p>
+              )}
             </>
           ) : (
             <>
@@ -431,6 +449,7 @@ export function RechargeInvoices({
   const userId = useAuthStore((store) => store.auth.user?.id)
   const [page, setPage] = useState(1)
   const [resubmit, setResubmit] = useState<Invoice>()
+  const [resendInvoice, setResendInvoice] = useState<Invoice>()
   const [review, setReview] = useState<{
     invoice: Invoice
     action: 'issue' | 'return'
@@ -448,6 +467,16 @@ export function RechargeInvoices({
         },
       })
       return requireServerSuccess(data).data
+    },
+  })
+  const resend = useMutation({
+    mutationFn: async (invoice: Invoice) => {
+      const url = `${adminInvoices}/${invoice.id}/resend?revision=${invoice.revision}`
+      requireServerSuccess((await api.post(url)).data)
+    },
+    onSuccess: () => {
+      toast.success(t('Invoice email sent'))
+      setResendInvoice(undefined)
     },
   })
   const download = useMutation({
@@ -589,6 +618,18 @@ export function RechargeInvoices({
               </Button>
             </div>
           )}
+          {isAdmin &&
+            invoice.status === 'issued' &&
+            invoice.recipient_email && (
+              <Button
+                variant='outline'
+                size='sm'
+                disabled={resend.isPending}
+                onClick={() => setResendInvoice(invoice)}
+              >
+                {t('Resend invoice email')}
+              </Button>
+            )}
           {!isAdmin && invoice.status === 'returned' && (
             <Button
               variant='outline'
@@ -629,6 +670,25 @@ export function RechargeInvoices({
             {t('Next')}
           </Button>
         </div>
+      )}
+      {resendInvoice && (
+        <ConfirmDialog
+          open
+          title={t('Resend invoice email')}
+          desc={
+            <p className='break-all'>
+              {t('The invoice PDF will be sent to {{email}}.', {
+                email: resendInvoice.recipient_email,
+              })}
+            </p>
+          }
+          confirmText={t('Send')}
+          isLoading={resend.isPending}
+          onOpenChange={(open) =>
+            !open && !resend.isPending && setResendInvoice(undefined)
+          }
+          handleConfirm={() => resend.mutate(resendInvoice)}
+        />
       )}
       {resubmit && (
         <InvoiceRequestDialog

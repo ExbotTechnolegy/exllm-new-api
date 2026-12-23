@@ -82,3 +82,7 @@ export function getPaymentMethodName(
 export function formatTimestamp(timestamp: number): string {
   return formatTimestampToDate(timestamp)
 }
+
+export function formatPaidCents(cents: number): string {
+  return `¥${(cents / 100).toFixed(2)}`
+}

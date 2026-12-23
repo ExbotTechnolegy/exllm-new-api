@@ -17,9 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, test, vi } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, assert, expect, test, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
@@ -42,6 +49,99 @@ function renderInvoiceManagement(role: number) {
 }
 
 afterEach(() => useAuthStore.getState().auth.setUser(null))
+
+const invoice = {
+  id: 3,
+  revision: 2,
+  paid_cents: 450,
+  trade_no: 'RECHARGE-3',
+  title: 'Example',
+  recipient_email: 'finance@example.com',
+  status: 'issued',
+}
+
+test('finance can retry a failed invoice email only after confirming its saved address', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        total: 2,
+        items: [invoice, { ...invoice, id: 4, recipient_email: undefined }],
+      },
+    },
+  })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValueOnce({ data: { success: false } })
+    .mockResolvedValueOnce({ data: { success: true } })
+  renderInvoiceManagement(ROLE.ADMIN)
+  await user.click(screen.getByRole('tab', { name: 'All invoice requests' }))
+  await user.click(
+    await screen.findByRole('button', { name: 'Resend invoice email' })
+  )
+  const dialog = screen.getByRole('alertdialog')
+  expect(within(dialog).getByText(/finance@example.com/)).toBeTruthy()
+  expect(post).not.toHaveBeenCalled()
+  const send = within(dialog).getByRole('button', { name: 'Send' })
+  await user.click(send)
+  await waitFor(() => expect(send).toBeEnabled())
+  expect(post).toHaveBeenCalledWith(
+    '/api/user/topup/invoices/3/resend?revision=2'
+  )
+  await user.click(send)
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+})
+
+test('an email failure after upload tells finance the invoice was issued and can be resent', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: { total: 1, items: [{ ...invoice, status: 'pending' }] },
+    },
+  })
+  vi.spyOn(api, 'post').mockResolvedValue({
+    data: { success: true, data: { email_sent: false } },
+  })
+  const warning = vi.spyOn(toast, 'warning')
+  renderInvoiceManagement(ROLE.ADMIN)
+  await user.click(
+    await screen.findByRole('button', { name: 'Deliver invoice PDF' })
+  )
+  const dialog = screen.getByRole('dialog')
+  expect(within(dialog).getByText(/finance@example.com/)).toBeTruthy()
+  await user.upload(
+    within(dialog).getByLabelText('Issued invoice PDF'),
+    new File(['%PDF-1.7\n%%EOF'], 'test.pdf', { type: 'application/pdf' })
+  )
+  const submit = within(dialog).getByRole<HTMLButtonElement>('button', {
+    name: 'Deliver invoice PDF',
+  })
+  expect(submit).toBeEnabled()
+  // jsdom's native required check does not see files selected via userEvent.upload.
+  assert.isNotNull(submit.form)
+  fireEvent.submit(submit.form)
+  await waitFor(() =>
+    expect(warning).toHaveBeenCalledWith(
+      expect.stringContaining('Invoice issued')
+    )
+  )
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+test('customers can download an issued invoice without a resend action', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: { total: 1, items: [invoice] } },
+  })
+  renderInvoiceManagement(ROLE.USER)
+  expect(
+    await screen.findByRole('button', { name: 'Download invoice PDF' })
+  ).toBeTruthy()
+  expect(
+    screen.queryByRole('button', { name: 'Resend invoice email' })
+  ).toBeNull()
+})
 
 test('a customer can switch an invoice application to personal without keeping a company tax number', async () => {
   const post = vi

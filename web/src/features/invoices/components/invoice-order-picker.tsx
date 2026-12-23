@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
+  formatPaidCents,
   formatTimestamp,
   getPaymentMethodName,
 } from '@/features/wallet/lib/billing'
@@ -36,7 +37,7 @@ import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { formatPaidCents, type ApplicationOrder } from './recharge-invoices'
+import type { ApplicationOrder } from './recharge-invoices'
 
 const pageSize = 10
 

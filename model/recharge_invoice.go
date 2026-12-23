@@ -208,3 +208,12 @@ func GetRechargeInvoicePDF(id, userID int) ([]byte, error) {
 	err := DB.Select("pdf").Where("id = ? AND user_id = ? AND status = ?", id, userID, InvoiceIssued).First(&invoice).Error
 	return invoice.PDF, err
 }
+
+// The recipient and PDF must come from the same issued application.
+func GetRechargeInvoiceForEmail(id, revision int) (RechargeInvoice, error) {
+	var invoice RechargeInvoice
+	err := DB.Select("id", "user_id", "recipient_email", "pdf").
+		Where("id = ? AND revision = ? AND status = ?", id, revision, InvoiceIssued).
+		Take(&invoice).Error
+	return invoice, err
+}

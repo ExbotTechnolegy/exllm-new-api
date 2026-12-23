@@ -176,6 +176,7 @@ func SetApiRouter(router *gin.Engine) {
 				adminRoute.POST("/topup/complete", controller.AdminCompleteTopUp)
 				adminRoute.GET("/topup/invoices", middleware.DisableCache(), controller.ListRechargeInvoices(true))
 				adminRoute.POST("/topup/invoices/:invoice_id/issue", middleware.DisableCache(), controller.ReviewRechargeInvoice(true))
+				adminRoute.POST("/topup/invoices/:invoice_id/resend", middleware.UserCriticalRateLimit("invoice-resend"), middleware.DisableCache(), controller.ResendRechargeInvoice)
 				adminRoute.POST("/topup/invoices/:invoice_id/return", middleware.DisableCache(), controller.ReviewRechargeInvoice(false))
 				adminRoute.GET("/search", middleware.DisableCache(), controller.SearchUsers)
 				adminRoute.GET("/:id/oauth/bindings", controller.GetUserOAuthBindingsByAdmin)

@@ -1,10 +1,15 @@
 package common
 
 import (
+	"bytes"
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
+	"mime"
+	"mime/multipart"
+	"net"
 	"net/smtp"
+	"net/textproto"
 	"slices"
 	"strings"
 	"time"
@@ -42,25 +47,26 @@ func smtpTLSConfig() *tls.Config {
 }
 
 func newSMTPClient(addr string) (*smtp.Client, error) {
-	if SMTPSSLEnabled || (SMTPPort == 465 && !SMTPStartTLSEnabled) {
-		conn, err := tls.Dial("tcp", addr, smtpTLSConfig())
-		if err != nil {
-			return nil, err
-		}
-		client, err := smtp.NewClient(conn, SMTPServer)
-		if err != nil {
-			_ = conn.Close()
-			return nil, err
-		}
-		return client, nil
-	}
-
-	client, err := smtp.Dial(addr)
+	deadline := time.Now().Add(20 * time.Second)
+	conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
 	if err != nil {
 		return nil, err
 	}
+	if err := conn.SetDeadline(deadline); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	implicitTLS := SMTPSSLEnabled || (SMTPPort == 465 && !SMTPStartTLSEnabled)
+	if implicitTLS {
+		conn = tls.Client(conn, smtpTLSConfig())
+	}
+	client, err := smtp.NewClient(conn, SMTPServer)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
 
-	if SMTPStartTLSEnabled {
+	if SMTPStartTLSEnabled && !implicitTLS {
 		startTLSSupported, _ := client.Extension("STARTTLS")
 		if !startTLSSupported {
 			_ = client.Close()
@@ -76,6 +82,58 @@ func newSMTPClient(addr string) (*smtp.Client, error) {
 }
 
 func SendEmail(subject string, receiver string, content string) error {
+	return sendEmail(subject, receiver, content, nil)
+}
+
+type emailAttachment struct {
+	Filename string `json:"filename"`
+	Content  []byte `json:"content"`
+}
+
+func SendEmailWithPDF(subject, receiver, content, filename string, pdf []byte) error {
+	if len(pdf) == 0 || filename == "" || strings.ContainsAny(filename, "\r\n\x00") {
+		return fmt.Errorf("invalid PDF attachment")
+	}
+	return sendEmail(subject, receiver, content, []emailAttachment{{Filename: filename, Content: pdf}})
+}
+
+func writeBase64Part(writer *multipart.Writer, headers textproto.MIMEHeader, content []byte) error {
+	headers.Set("Content-Transfer-Encoding", "base64")
+	part, err := writer.CreatePart(headers)
+	if err != nil {
+		return err
+	}
+	// Each 57-byte block encodes to one 76-character MIME line.
+	var line [78]byte
+	for block := range slices.Chunk(content, 57) {
+		encoded := base64.StdEncoding.AppendEncode(line[:0], block)
+		if _, err := part.Write(append(encoded, '\r', '\n')); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writePDFEmail(body *bytes.Buffer, content string, attachments []emailAttachment) error {
+	writer := multipart.NewWriter(body)
+	fmt.Fprintf(body, "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=%q\r\n\r\n", writer.Boundary())
+	html := textproto.MIMEHeader{"Content-Type": {"text/html; charset=UTF-8"}}
+	if err := writeBase64Part(writer, html, []byte(content)); err != nil {
+		return err
+	}
+	for _, attachment := range attachments {
+		headers := textproto.MIMEHeader{
+			"Content-Type":        {"application/pdf"},
+			"Content-Disposition": {mime.FormatMediaType("attachment", map[string]string{"filename": attachment.Filename})},
+		}
+		if err := writeBase64Part(writer, headers, attachment.Content); err != nil {
+			return err
+		}
+	}
+	return writer.Close()
+}
+
+func sendEmail(subject, receiver, content string, attachments []emailAttachment) error {
 	OptionMapRWMutex.RLock()
 	provider := OptionMap["EmailProvider"]
 	resendKey := OptionMap["ResendApiKey"]
@@ -85,7 +143,7 @@ func SendEmail(subject string, receiver string, content string) error {
 	// a failed response does not prove that the first provider did not send.
 	switch provider {
 	case "resend":
-		return sendResendEmail(resendKey, resendFrom, subject, receiver, content)
+		return sendResendEmail(resendKey, resendFrom, subject, receiver, content, attachments)
 	case "", "smtp": // Preserve existing installations without a selector.
 	default:
 		return NewMessage("Email sending method must be SMTP or Resend")
@@ -101,13 +159,18 @@ func SendEmail(subject string, receiver string, content string) error {
 		return NewMessage("SMTP server is not configured")
 	}
 	encodedSubject := fmt.Sprintf("=?UTF-8?B?%s?=", base64.StdEncoding.EncodeToString([]byte(subject)))
-	mail := []byte(fmt.Sprintf("To: %s\r\n"+
+	var mail bytes.Buffer
+	fmt.Fprintf(&mail, "To: %s\r\n"+
 		"From: %s <%s>\r\n"+
 		"Subject: %s\r\n"+
 		"Date: %s\r\n"+
-		"Message-ID: %s\r\n"+ // 添加 Message-ID 头
-		"Content-Type: text/html; charset=UTF-8\r\n\r\n%s\r\n",
-		receiver, SystemName, SMTPFrom, encodedSubject, time.Now().Format(time.RFC1123Z), id, content))
+		"Message-ID: %s\r\n",
+		receiver, SystemName, SMTPFrom, encodedSubject, time.Now().Format(time.RFC1123Z), id)
+	if len(attachments) == 0 {
+		fmt.Fprintf(&mail, "Content-Type: text/html; charset=UTF-8\r\n\r\n%s\r\n", content)
+	} else if err := writePDFEmail(&mail, content, attachments); err != nil {
+		return err
+	}
 	auth := getSMTPAuth()
 	addr := fmt.Sprintf("%s:%d", SMTPServer, SMTPPort)
 	to := strings.Split(receiver, ";")
@@ -134,7 +197,7 @@ func SendEmail(subject string, receiver string, content string) error {
 	if err != nil {
 		return err
 	}
-	_, err = w.Write(mail)
+	_, err = w.Write(mail.Bytes())
 	if err != nil {
 		return err
 	}
@@ -142,7 +205,11 @@ func SendEmail(subject string, receiver string, content string) error {
 	if err != nil {
 		return err
 	}
+	// After DATA is accepted, a failed QUIT must not prompt a duplicate invoice.
 	err = client.Quit()
+	if len(attachments) > 0 {
+		return nil
+	}
 	if err != nil {
 		SysError(LogText("failed to send email to %s: %v", receiver, err))
 	}
