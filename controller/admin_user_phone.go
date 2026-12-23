@@ -22,7 +22,7 @@ func adminUsersWithPhones(c *gin.Context, users []*model.User) ([]adminUserWithP
 	role := c.GetInt("role")
 	for i, user := range users {
 		items[i].User = user
-		if user.Role == common.RoleCommonUser && !user.DeletedAt.Valid && role >= common.RoleAdminUser && canManageTargetRole(role, user.Role) {
+		if (user.Role == common.RoleCommonUser || user.Role == common.RoleAdminUser) && !user.DeletedAt.Valid && role >= common.RoleAdminUser && canManageTargetRole(role, user.Role) {
 			items[i].PhoneBound = new(bool)
 			ids = append(ids, user.Id)
 			byID[user.Id] = &items[i]

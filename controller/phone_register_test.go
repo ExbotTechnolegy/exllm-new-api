@@ -519,6 +519,14 @@ func TestAdminUserPhoneVisibilityAndMigration(t *testing.T) {
 				restricted := read(path, userSession, http.StatusForbidden)
 				require.NotContains(t, restricted, `"phone_number":`)
 			}
+			root := model.User{Username: "root_test", Role: common.RoleRootUser, Status: common.UserStatusEnabled, AuthVersion: 1, AffCode: "test4"}
+			require.NoError(t, db.Create(&root).Error)
+			rootSession, err := service.CreateLoginSession(root.Id, "password", "", "")
+			require.NoError(t, err)
+			require.NoError(t, db.Model(&user).Update("role", common.RoleAdminUser).Error)
+			detail := fmt.Sprintf("/api/user/%d", user.Id)
+			require.Contains(t, read(detail, rootSession, http.StatusOK), `"phone_number":"`+phone+`"`)
+			require.NotContains(t, read(detail, adminSession, http.StatusOK), phone)
 		})
 	}
 }
