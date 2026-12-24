@@ -3920,6 +3920,7 @@
     "Manage your security settings and account access": "Manage your security settings and account access",
     "Mantle (Messages API)": "Mantle (Messages API)",
     "Manual Disabled": "Manual Disabled",
+    "Manual gift": "Manual gift",
     "Manual order": "Manual order",
     "Map fields from the user info response to local user attributes. Supports nested paths (e.g. ocs.data.id).": "Map fields from the user info response to local user attributes. Supports nested paths (e.g. ocs.data.id).",
     "Map model identifiers to Gemini API versions. A `default` entry applies when no specific match is found.": "Map model identifiers to Gemini API versions. A `default` entry applies when no specific match is found.",
@@ -7972,4 +7973,3 @@
     "Zoom": "Zoom"
   }
 }
-    "Manual gift": "Manual gift",

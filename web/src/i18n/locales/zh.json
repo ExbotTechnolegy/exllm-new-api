@@ -3920,6 +3920,7 @@
     "Manage your security settings and account access": "管理您的安全设置和账户访问",
     "Mantle (Messages API)": "Mantle（Messages API）",
     "Manual Disabled": "手动禁用",
+    "Manual gift": "手工赠送",
     "Manual order": "手动排序",
     "Map fields from the user info response to local user attributes. Supports nested paths (e.g. ocs.data.id).": "将用户信息响应中的字段映射到本地用户属性。支持嵌套路径（例如 ocs.data.id）。",
     "Map model identifiers to Gemini API versions. A `default` entry applies when no specific match is found.": "将模型标识符映射到 Gemini API 版本。当未找到特定匹配项时，将应用 `default` 条目。",
@@ -7972,4 +7973,3 @@
     "Zoom": "缩放"
   }
 }
-    "Manual gift": "手工赠送",
