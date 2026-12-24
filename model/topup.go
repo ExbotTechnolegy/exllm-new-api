@@ -1,9 +1,12 @@
 package model
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
@@ -13,6 +16,7 @@ import (
 )
 
 type TopUp struct {
+	GiftQuota         int     `json:"gift_quota,omitempty" gorm:"-"` // Display-only manual credit in recharge history.
 	Id                int     `json:"id"`
 	UserId            int     `json:"user_id" gorm:"index"`
 	Amount            int64   `json:"amount"`
@@ -312,154 +316,100 @@ func topUpQueryCutoff() int64 {
 	return common.GetTimestamp() - topUpQueryWindowSeconds
 }
 
-func GetUserTopUps(userId int, pageInfo *common.PageInfo) (topups []*TopUp, total int64, err error) {
-	// Start transaction
-	tx := DB.Begin()
-	if tx.Error != nil {
-		return nil, 0, tx.Error
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
-
-	cutoff := topUpQueryCutoff()
-
-	// Get total count within transaction
-	err = tx.Model(&TopUp{}).Where("user_id = ? AND create_time >= ?", userId, cutoff).Count(&total).Error
-	if err != nil {
-		tx.Rollback()
-		return nil, 0, err
-	}
-
-	// Get paginated topups within same transaction
-	err = tx.Where("user_id = ? AND create_time >= ?", userId, cutoff).Order("id desc").Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Find(&topups).Error
-	if err != nil {
-		tx.Rollback()
-		return nil, 0, err
-	}
-
-	// Commit transaction
-	if err = tx.Commit().Error; err != nil {
-		return nil, 0, err
-	}
-
-	return topups, total, nil
+func GetUserTopUps(userID int, page *common.PageInfo) ([]*TopUp, int64, error) {
+	return rechargeHistory(&userID, page, "")
 }
 
-// GetAllTopUps 获取全平台的充值记录（管理员使用，不限制时间窗口）
-func GetAllTopUps(pageInfo *common.PageInfo) (topups []*TopUp, total int64, err error) {
-	tx := DB.Begin()
-	if tx.Error != nil {
-		return nil, 0, tx.Error
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
-
-	if err = tx.Model(&TopUp{}).Count(&total).Error; err != nil {
-		tx.Rollback()
-		return nil, 0, err
-	}
-
-	if err = tx.Order("id desc").Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Find(&topups).Error; err != nil {
-		tx.Rollback()
-		return nil, 0, err
-	}
-
-	if err = tx.Commit().Error; err != nil {
-		return nil, 0, err
-	}
-
-	return topups, total, nil
+// GetAllTopUps includes the full history for administrators.
+func GetAllTopUps(page *common.PageInfo) ([]*TopUp, int64, error) {
+	return rechargeHistory(nil, page, "")
 }
 
-// searchTopUpCountHardLimit 搜索充值记录时 COUNT 的安全上限，
-// 防止对超大表执行无界 COUNT 触发 DoS。
+func SearchUserTopUps(userID int, keyword string, page *common.PageInfo) ([]*TopUp, int64, error) {
+	return rechargeHistory(&userID, page, keyword)
+}
+
+// SearchAllTopUps searches the full recharge history for administrators.
+func SearchAllTopUps(keyword string, page *common.PageInfo) ([]*TopUp, int64, error) {
+	return rechargeHistory(nil, page, keyword)
+}
+
 const searchTopUpCountHardLimit = 10000
 
-// SearchUserTopUps 按订单号搜索某用户的充值记录
-func SearchUserTopUps(userId int, keyword string, pageInfo *common.PageInfo) (topups []*TopUp, total int64, err error) {
-	tx := DB.Begin()
-	if tx.Error != nil {
-		return nil, 0, tx.Error
+func rechargeHistory(userID *int, page *common.PageInfo, keyword string) ([]*TopUp, int64, error) {
+	start := page.GetStartIdx()
+	size := page.GetPageSize()
+	if start < 0 || size <= 0 {
+		return nil, 0, common.NewMessage("Invalid parameters")
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
 
-	query := tx.Model(&TopUp{}).Where("user_id = ?", userId)
-	query = query.Where("(create_time >= ? OR trade_no = ?)", topUpQueryCutoff(), keyword)
+	keyword = strings.TrimSpace(keyword)
+	var pattern string
 	if keyword != "" {
-		pattern, perr := sanitizeLikePattern(keyword)
-		if perr != nil {
-			tx.Rollback()
-			return nil, 0, perr
+		var err error
+		pattern, err = sanitizeLikePattern(keyword)
+		if err != nil {
+			return nil, 0, err
 		}
-		query = query.Where("trade_no LIKE ? ESCAPE '!'", pattern)
 	}
 
-	if err = query.Limit(searchTopUpCountHardLimit).Count(&total).Error; err != nil {
-		tx.Rollback()
-		common.SysError(common.LogText("failed to count search topups: %s", err.Error()))
-		return nil, 0, common.NewMessage("Failed to search top-up records")
+	cutoff := topUpQueryCutoff()
+	logQuery := LOG_DB.Select("id", "user_id", "created_at", "other").
+		Where("type = ? AND other LIKE ?", LogTypeTopup, "%user.quota%")
+	if userID != nil {
+		logQuery = logQuery.Where("user_id = ? AND created_at >= ?", *userID, cutoff)
 	}
-
-	if err = query.Order("id desc").Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Find(&topups).Error; err != nil {
-		tx.Rollback()
-		common.SysError(common.LogText("failed to search topups: %s", err.Error()))
-		return nil, 0, common.NewMessage("Failed to search top-up records")
+	if keyword != "" {
+		logQuery = logQuery.Limit(searchTopUpCountHardLimit)
 	}
-
-	if err = tx.Commit().Error; err != nil {
+	var entries []Log
+	if err := logQuery.Order("id DESC, request_id DESC").Find(&entries).Error; err != nil {
 		return nil, 0, err
 	}
-	return topups, total, nil
-}
 
-// SearchAllTopUps 按订单号搜索全平台充值记录（管理员使用，不限制时间窗口）
-func SearchAllTopUps(keyword string, pageInfo *common.PageInfo) (topups []*TopUp, total int64, err error) {
-	tx := DB.Begin()
-	if tx.Error != nil {
-		return nil, 0, tx.Error
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
+	giftKeyword := strings.Contains(strings.ToLower(keyword), "gift") || strings.Contains(keyword, "赠送")
+	confirmed := confirmedGiftLogIDs()
+	gifts := make([]*TopUp, 0, len(entries))
+	for _, entry := range entries {
+		delta := manualGiftDelta(entry, confirmed)
+		if delta <= 0 || (keyword != "" && !giftKeyword) {
+			continue
 		}
-	}()
+		gifts = append(gifts, &TopUp{
+			Id: -1 - len(gifts), UserId: entry.UserId, GiftQuota: delta,
+			CreateTime: entry.CreatedAt, CompleteTime: entry.CreatedAt, Status: common.TopUpStatusSuccess,
+		})
+	}
 
-	query := tx.Model(&TopUp{})
-	if keyword != "" {
-		pattern, perr := sanitizeLikePattern(keyword)
-		if perr != nil {
-			tx.Rollback()
-			return nil, 0, perr
+	var orders []*TopUp
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		query := tx.Model(&TopUp{})
+		if userID != nil {
+			if keyword == "" {
+				query = query.Where("user_id = ? AND create_time >= ?", *userID, cutoff)
+			} else {
+				query = query.Where("user_id = ? AND (create_time >= ? OR trade_no = ?)", *userID, cutoff, keyword)
+			}
 		}
-		query = query.Where("trade_no LIKE ? ESCAPE '!'", pattern)
-	}
-
-	if err = query.Limit(searchTopUpCountHardLimit).Count(&total).Error; err != nil {
-		tx.Rollback()
-		common.SysError(common.LogText("failed to count search topups: %s", err.Error()))
-		return nil, 0, common.NewMessage("Failed to search top-up records")
-	}
-
-	if err = query.Order("id desc").Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Find(&topups).Error; err != nil {
-		tx.Rollback()
-		common.SysError(common.LogText("failed to search topups: %s", err.Error()))
-		return nil, 0, common.NewMessage("Failed to search top-up records")
-	}
-
-	if err = tx.Commit().Error; err != nil {
+		if keyword != "" {
+			query = query.Where("trade_no LIKE ? ESCAPE '!'", pattern)
+			query = query.Limit(searchTopUpCountHardLimit)
+		}
+		return query.Order("create_time DESC, id DESC").Find(&orders).Error
+	})
+	if err != nil {
 		return nil, 0, err
 	}
-	return topups, total, nil
+
+	records := append(orders, gifts...)
+	slices.SortStableFunc(records, func(a, b *TopUp) int {
+		return cmp.Compare(b.CreateTime, a.CreateTime)
+	})
+	end := min(start+size, len(records))
+	if start >= len(records) {
+		return []*TopUp{}, int64(len(records)), nil
+	}
+	return records[start:end], int64(len(records)), nil
 }
 
 // ManualCompleteTopUp 管理员手动完成订单并给用户充值

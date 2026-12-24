@@ -50,41 +50,13 @@ func RemainingWalletGift(userID, balance int) (int, error) {
 	for _, order := range bonuses {
 		events = append(events, walletGiftEvent{at: order.CompleteTime, gift: order.BonusQuota})
 	}
-	// Old manual adjustments also included advances. Only count confirmed
-	// historic gifts. New adjustments carry an explicit wallet_gift marker.
-	common.OptionMapRWMutex.RLock()
-	confirmed := strings.Fields(common.OptionMap["WalletGiftLogIDs"])
-	common.OptionMapRWMutex.RUnlock()
+	confirmed := confirmedGiftLogIDs()
 	var adjustments []Log
 	if err := LOG_DB.Select("id", "created_at", "other").Where("user_id = ? AND type = ?", userID, LogTypeTopup).Order("id").Find(&adjustments).Error; err != nil {
 		return 0, err
 	}
 	for _, entry := range adjustments {
-		var meta struct {
-			Op struct {
-				Action string `json:"action"`
-				Params struct {
-					From int   `json:"from"`
-					To   int   `json:"to"`
-					Gift *bool `json:"wallet_gift"`
-				} `json:"params"`
-			} `json:"op"`
-		}
-		if common.Unmarshal([]byte(entry.Other), &meta) != nil {
-			continue
-		}
-		switch meta.Op.Action {
-		case "user.quota_add", "user.quota_override", "user.quota_subtract":
-			p := meta.Op.Params
-			delta := p.To - p.From
-			if delta > 0 {
-				if p.Gift == nil && !slices.Contains(confirmed, strconv.Itoa(entry.Id)) {
-					continue
-				}
-				if p.Gift != nil && !*p.Gift {
-					continue
-				}
-			}
+		if delta := manualGiftDelta(entry, confirmed); delta != 0 {
 			events = append(events, walletGiftEvent{at: entry.CreatedAt, gift: delta})
 		}
 	}
@@ -111,4 +83,46 @@ func RemainingWalletGift(userID, balance int) (int, error) {
 		events = append(events, walletGiftEvent{at: entry.CreatedAt, spend: amount})
 	}
 	return remainingGift(events, balance), nil
+}
+
+// Old manual adjustments also included advances. Only count confirmed
+// historic gifts. New adjustments carry an explicit wallet_gift marker.
+func confirmedGiftLogIDs() []string {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return strings.Fields(common.OptionMap["WalletGiftLogIDs"])
+}
+
+func manualGiftDelta(entry Log, confirmed []string) int {
+	var meta struct {
+		Op struct {
+			Action string `json:"action"`
+			Params struct {
+				From *int  `json:"from"`
+				To   *int  `json:"to"`
+				Gift *bool `json:"wallet_gift"`
+			} `json:"params"`
+		} `json:"op"`
+	}
+	if common.Unmarshal([]byte(entry.Other), &meta) != nil {
+		return 0
+	}
+	switch meta.Op.Action {
+	case "user.quota_add", "user.quota_override", "user.quota_subtract":
+		p := meta.Op.Params
+		if p.From == nil || p.To == nil {
+			return 0
+		}
+		delta := *p.To - *p.From
+		if delta > 0 {
+			if p.Gift == nil && !slices.Contains(confirmed, strconv.Itoa(entry.Id)) {
+				return 0
+			}
+			if p.Gift != nil && !*p.Gift {
+				return 0
+			}
+		}
+		return delta
+	}
+	return 0
 }

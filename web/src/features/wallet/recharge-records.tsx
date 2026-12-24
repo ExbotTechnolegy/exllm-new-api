@@ -17,10 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { Search, Copy, Check, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Search, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { SectionPageLayout } from '@/components/layout'
 import { StatusBadge } from '@/components/status-badge'
 import {
@@ -45,8 +46,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
-import { formatCurrencyFromUSD } from '@/lib/currency'
+import { formatCurrencyFromUSD, formatQuotaWithCurrency } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 
 import { useBillingHistory } from './hooks/use-billing-history'
@@ -74,7 +74,6 @@ export function RechargeRecords() {
   } = useBillingHistory()
 
   const [confirmTradeNo, setConfirmTradeNo] = useState<string | null>(null)
-  const { copyToClipboard, copiedText } = useCopyToClipboard({ notify: false })
 
   const totalPages = Math.ceil(total / pageSize)
 
@@ -184,6 +183,7 @@ export function RechargeRecords() {
               {!loading && records.length > 0 && (
                 <div className='space-y-3'>
                   {records.map((record) => {
+                    const isGift = record.gift_quota != null
                     const statusConfig = getStatusConfig(record.status)
                     return (
                       <div
@@ -195,20 +195,15 @@ export function RechargeRecords() {
                           <div className='flex-1 space-y-1'>
                             <div className='flex min-w-0 items-center gap-2'>
                               <code className='text-foreground truncate font-mono text-sm'>
-                                {record.trade_no}
+                                {isGift ? '—' : record.trade_no}
                               </code>
-                              <Button
-                                variant='ghost'
-                                size='sm'
-                                className='h-5 w-5 p-0'
-                                onClick={() => copyToClipboard(record.trade_no)}
-                              >
-                                {copiedText === record.trade_no ? (
-                                  <Check className='h-3 w-3' />
-                                ) : (
-                                  <Copy className='h-3 w-3' />
-                                )}
-                              </Button>
+                              {!isGift && (
+                                <CopyButton
+                                  value={record.trade_no}
+                                  className='size-5 p-0'
+                                  iconClassName='size-3'
+                                />
+                              )}
                               {isAdmin && record.user_id != null && (
                                 <StatusBadge
                                   label={`${t('User ID')}: ${record.user_id}`}
@@ -234,10 +229,15 @@ export function RechargeRecords() {
                         <div className='mt-3 grid grid-cols-2 gap-3 sm:mt-4 sm:grid-cols-3 sm:gap-4'>
                           <div className='space-y-1'>
                             <Label className='text-muted-foreground text-xs'>
-                              {t('Payment Method')}
+                              {isGift ? t('Source') : t('Payment Method')}
                             </Label>
                             <div className='text-sm font-medium'>
-                              {getPaymentMethodName(record.payment_method, t)}
+                              {isGift
+                                ? t('Manual gift')
+                                : getPaymentMethodName(
+                                    record.payment_method,
+                                    t
+                                  )}
                             </div>
                           </div>
                           <div className='space-y-1'>
@@ -245,21 +245,29 @@ export function RechargeRecords() {
                               {t('Amount')}
                             </Label>
                             <div className='text-sm font-semibold'>
-                              {formatCurrencyFromUSD(record.amount, {
-                                digitsLarge: 2,
-                                digitsSmall: 2,
-                                abbreviate: false,
-                              })}
+                              {isGift
+                                ? formatQuotaWithCurrency(record.gift_quota, {
+                                    digitsLarge: 2,
+                                    digitsSmall: 4,
+                                    abbreviate: false,
+                                  })
+                                : formatCurrencyFromUSD(record.amount, {
+                                    digitsLarge: 2,
+                                    digitsSmall: 2,
+                                    abbreviate: false,
+                                  })}
                             </div>
                           </div>
-                          <div className='space-y-1'>
-                            <Label className='text-muted-foreground text-xs'>
-                              {t('Payment')}
-                            </Label>
-                            <div className='text-sm font-semibold text-red-600'>
-                              {formatNumber(record.money)}
+                          {!isGift && (
+                            <div className='space-y-1'>
+                              <Label className='text-muted-foreground text-xs'>
+                                {t('Payment')}
+                              </Label>
+                              <div className='text-sm font-semibold text-red-600'>
+                                {formatNumber(record.money)}
+                              </div>
                             </div>
-                          </div>
+                          )}
                         </div>
 
                         {Boolean(record.bonus_cents) && (
@@ -273,6 +281,7 @@ export function RechargeRecords() {
 
                         {/* Admin Actions */}
                         {isAdmin &&
+                          !isGift &&
                           record.status === 'pending' &&
                           !record.bonus_cents && (
                             <div className='mt-4 flex justify-end'>

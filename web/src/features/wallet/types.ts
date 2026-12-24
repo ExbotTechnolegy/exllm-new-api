@@ -274,6 +274,7 @@ export interface TopupRecord {
   /** Payment amount (actual money paid) */
   money: number
   verified_paid_cents?: number
+  gift_quota?: number
   bonus_cents?: number
   /** Trade/order number */
   trade_no: string

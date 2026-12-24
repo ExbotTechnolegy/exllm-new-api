@@ -102,6 +102,41 @@ it('translates billing history statuses and updates them when the language chang
   }
 })
 
+it('shows a manual gift with its credited amount and no order to copy', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        total: 1,
+        items: [
+          {
+            id: -1,
+            status: 'success',
+            gift_quota: 1250000,
+            amount: 0,
+            money: 0,
+            trade_no: '',
+            payment_method: '',
+            create_time: 1,
+          },
+        ],
+      },
+    },
+  })
+  render(
+    <I18nextProvider i18n={i18n}>
+      <RechargeRecords />
+    </I18nextProvider>
+  )
+  expect(await screen.findByText('手工赠送')).toBeVisible()
+  expect(screen.getByText('—')).toBeVisible()
+  expect(screen.getByText(/^\$2\.50?$/)).toBeVisible()
+  expect(screen.queryByText('支付')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '复制到剪贴板' })).toBeNull()
+  await act(() => i18n.changeLanguage('en'))
+  expect(screen.getByText('Manual gift')).toBeVisible()
+})
+
 it.each([
   { priceRatio: 7.3, paid: '584', saved: '146', full: '146' },
   { priceRatio: 0.000123, paid: '0.0098', saved: '0.0025', full: '0.0025' },
