@@ -80,9 +80,15 @@ type MiniMaxTTSResponse struct {
 }
 
 type MiniMaxTTSData struct {
-	Audio           string `json:"audio"`
-	Status          int    `json:"status"`
-	UsageCharacters int64  `json:"usage_characters"`
+	Audio           string          `json:"audio"`
+	URLs            []string        `json:"urls"`
+	Status          int             `json:"status"`
+	UsageCharacters int64           `json:"usage_characters"`
+	Usage           MiniMaxTTSUsage `json:"usage"`
+}
+
+type MiniMaxTTSUsage struct {
+	OutputTokens int64 `json:"output_tokens"`
 }
 
 type MiniMaxExtraInfo struct {
@@ -145,7 +151,11 @@ func handleTTSResponse(c *gin.Context, resp *http.Response, info *relaycommon.Re
 	}
 
 	// Check if we have audio data
-	if minimaxResp.Data.Audio == "" {
+	audio := minimaxResp.Data.Audio
+	if audio == "" && len(minimaxResp.Data.URLs) > 0 {
+		audio = minimaxResp.Data.URLs[0]
+	}
+	if audio == "" {
 		return nil, types.NewErrorWithStatusCode(
 			fmt.Errorf("no audio data in minimax TTS response"),
 			types.ErrorCodeBadResponse,
@@ -153,8 +163,8 @@ func handleTTSResponse(c *gin.Context, resp *http.Response, info *relaycommon.Re
 		)
 	}
 
-	if strings.HasPrefix(minimaxResp.Data.Audio, "http") {
-		c.Redirect(http.StatusFound, minimaxResp.Data.Audio)
+	if strings.HasPrefix(audio, "http") {
+		c.Redirect(http.StatusFound, audio)
 	} else {
 		// Handle hex-encoded audio data
 		audioData, decodeErr := hex.DecodeString(minimaxResp.Data.Audio)
@@ -175,6 +185,9 @@ func handleTTSResponse(c *gin.Context, resp *http.Response, info *relaycommon.Re
 	usageCharacters := minimaxResp.ExtraInfo.UsageCharacters
 	if usageCharacters == 0 {
 		usageCharacters = minimaxResp.Data.UsageCharacters
+	}
+	if usageCharacters == 0 {
+		usageCharacters = minimaxResp.Data.Usage.OutputTokens
 	}
 	usage = &dto.Usage{
 		PromptTokens:     info.GetEstimatePromptTokens(),

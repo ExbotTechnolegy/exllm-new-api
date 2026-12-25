@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/QuantumNous/new-api/relay/channel"
 	"github.com/QuantumNous/new-api/relay/channel/claude"
@@ -40,6 +41,10 @@ func (a *Adaptor) ConvertAudioRequest(c *gin.Context, info *relaycommon.RelayInf
 	voiceID := request.Voice
 	speed := lo.FromPtrOr(request.Speed, 0.0)
 	outputFormat := request.ResponseFormat
+	vendorOutputFormat := outputFormat
+	if strings.Contains(info.ChannelBaseUrl, "aa.com.cn") && vendorOutputFormat != "hex" {
+		vendorOutputFormat = "url"
+	}
 
 	minimaxRequest := MiniMaxTTSRequest{
 		Model: info.OriginModelName,
@@ -51,7 +56,7 @@ func (a *Adaptor) ConvertAudioRequest(c *gin.Context, info *relaycommon.RelayInf
 		AudioSetting: &AudioSetting{
 			Format: outputFormat,
 		},
-		OutputFormat: outputFormat,
+		OutputFormat: vendorOutputFormat,
 	}
 
 	// 同步扩展字段的厂商自定义metadata
