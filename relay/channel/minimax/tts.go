@@ -190,8 +190,8 @@ func handleTTSResponse(c *gin.Context, resp *http.Response, info *relaycommon.Re
 		usageCharacters = minimaxResp.Data.Usage.OutputTokens
 	}
 	usage = &dto.Usage{
-		PromptTokens:     info.GetEstimatePromptTokens(),
-		CompletionTokens: 0,
+		PromptTokens:     0,
+		CompletionTokens: int(usageCharacters),
 		TotalTokens:      int(usageCharacters),
 	}
 
