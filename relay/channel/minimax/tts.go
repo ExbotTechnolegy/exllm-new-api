@@ -136,7 +136,7 @@ func handleTTSResponse(c *gin.Context, resp *http.Response, info *relaycommon.Re
 	}
 
 	// Check base_resp status code
-	if minimaxResp.Code != 0 || minimaxResp.BaseResp.StatusCode != 0 {
+	if (minimaxResp.Code != 0 && minimaxResp.Code != http.StatusOK) || minimaxResp.BaseResp.StatusCode != 0 {
 		statusCode := minimaxResp.BaseResp.StatusCode
 		statusMessage := minimaxResp.BaseResp.StatusMsg
 		if minimaxResp.Code != 0 {
