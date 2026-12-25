@@ -2,13 +2,13 @@ package minimax
 
 import (
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -71,6 +71,8 @@ type VoiceModify struct {
 }
 
 type MiniMaxTTSResponse struct {
+	Code      int64            `json:"code"`
+	Message   string           `json:"message"`
 	Data      MiniMaxTTSData   `json:"data"`
 	ExtraInfo MiniMaxExtraInfo `json:"extra_info"`
 	TraceID   string           `json:"trace_id"`
@@ -78,8 +80,9 @@ type MiniMaxTTSResponse struct {
 }
 
 type MiniMaxTTSData struct {
-	Audio  string `json:"audio"`
-	Status int    `json:"status"`
+	Audio           string `json:"audio"`
+	Status          int    `json:"status"`
+	UsageCharacters int64  `json:"usage_characters"`
 }
 
 type MiniMaxExtraInfo struct {
@@ -118,7 +121,7 @@ func handleTTSResponse(c *gin.Context, resp *http.Response, info *relaycommon.Re
 
 	// Parse response
 	var minimaxResp MiniMaxTTSResponse
-	if unmarshalErr := json.Unmarshal(body, &minimaxResp); unmarshalErr != nil {
+	if unmarshalErr := common.Unmarshal(body, &minimaxResp); unmarshalErr != nil {
 		return nil, types.NewErrorWithStatusCode(
 			fmt.Errorf("failed to unmarshal minimax TTS response: %w", unmarshalErr),
 			types.ErrorCodeBadResponseBody,
@@ -127,9 +130,15 @@ func handleTTSResponse(c *gin.Context, resp *http.Response, info *relaycommon.Re
 	}
 
 	// Check base_resp status code
-	if minimaxResp.BaseResp.StatusCode != 0 {
+	if minimaxResp.Code != 0 || minimaxResp.BaseResp.StatusCode != 0 {
+		statusCode := minimaxResp.BaseResp.StatusCode
+		statusMessage := minimaxResp.BaseResp.StatusMsg
+		if minimaxResp.Code != 0 {
+			statusCode = minimaxResp.Code
+			statusMessage = minimaxResp.Message
+		}
 		return nil, types.NewErrorWithStatusCode(
-			fmt.Errorf("minimax TTS error: %d - %s", minimaxResp.BaseResp.StatusCode, minimaxResp.BaseResp.StatusMsg),
+			fmt.Errorf("minimax TTS error: %d - %s", statusCode, statusMessage),
 			types.ErrorCodeBadResponse,
 			http.StatusBadRequest,
 		)
@@ -163,10 +172,14 @@ func handleTTSResponse(c *gin.Context, resp *http.Response, info *relaycommon.Re
 		c.Data(http.StatusOK, contentType, audioData)
 	}
 
+	usageCharacters := minimaxResp.ExtraInfo.UsageCharacters
+	if usageCharacters == 0 {
+		usageCharacters = minimaxResp.Data.UsageCharacters
+	}
 	usage = &dto.Usage{
 		PromptTokens:     info.GetEstimatePromptTokens(),
 		CompletionTokens: 0,
-		TotalTokens:      int(minimaxResp.ExtraInfo.UsageCharacters),
+		TotalTokens:      int(usageCharacters),
 	}
 
 	return usage, nil

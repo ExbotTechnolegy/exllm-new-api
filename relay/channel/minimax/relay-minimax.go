@@ -2,6 +2,7 @@ package minimax
 
 import (
 	"fmt"
+	"strings"
 
 	channelconstant "github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -24,6 +25,9 @@ func GetRequestURL(info *relaycommon.RelayInfo) (string, error) {
 		case constant.RelayModeImagesGenerations:
 			return fmt.Sprintf("%s/v1/image_generation", baseUrl), nil
 		case constant.RelayModeAudioSpeech:
+			if strings.Contains(baseUrl, "aa.com.cn") {
+				return fmt.Sprintf("%s/api/v1/audio/generation", baseUrl), nil
+			}
 			return fmt.Sprintf("%s/v1/t2a_v2", baseUrl), nil
 		default:
 			return "", fmt.Errorf("unsupported relay mode: %d", info.RelayMode)

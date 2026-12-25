@@ -36,6 +36,25 @@ func TestGetRequestURLForImageGeneration(t *testing.T) {
 	}
 }
 
+func TestGetRequestURLForDianmingAudio(t *testing.T) {
+	t.Parallel()
+
+	info := &relaycommon.RelayInfo{
+		RelayMode: relayconstant.RelayModeAudioSpeech,
+		ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelBaseUrl: "https://api.aa.com.cn",
+		},
+	}
+
+	got, err := GetRequestURL(info)
+	if err != nil {
+		t.Fatalf("GetRequestURL returned error: %v", err)
+	}
+	if want := "https://api.aa.com.cn/api/v1/audio/generation"; got != want {
+		t.Fatalf("GetRequestURL() = %q, want %q", got, want)
+	}
+}
+
 func TestConvertImageRequest(t *testing.T) {
 	t.Parallel()
 
@@ -117,6 +136,25 @@ func TestDoResponseForImageGeneration(t *testing.T) {
 	}
 	if strings.Contains(body, `"image_urls"`) {
 		t.Fatalf("response body = %s, should not expose raw MiniMax image_urls payload", body)
+	}
+}
+
+func TestDoResponseForDianmingAudio(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	info := &relaycommon.RelayInfo{RelayMode: relayconstant.RelayModeAudioSpeech}
+	resp := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: ioNopCloser(`{"code":0,"data":{"audio":"6869","usage_characters":2}}`)}
+
+	usage, err := (&Adaptor{}).DoResponse(c, resp, info)
+	if err != nil {
+		t.Fatalf("DoResponse returned error: %v", err)
+	}
+	if usage.(*dto.Usage).TotalTokens != 2 {
+		t.Fatalf("TotalTokens = %d, want 2", usage.(*dto.Usage).TotalTokens)
+	}
+	if got := recorder.Body.String(); got != "hi" {
+		t.Fatalf("audio body = %q, want %q", got, "hi")
 	}
 }
 

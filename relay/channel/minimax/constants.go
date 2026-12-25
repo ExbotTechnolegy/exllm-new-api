@@ -11,6 +11,7 @@ var ModelList = []string{
 	"MiniMax-M2.7",
 	"MiniMax-M2.7-highspeed",
 	"speech-2.5-hd-preview",
+	"speech-2.8-hd",
 	"speech-2.5-turbo-preview",
 	"speech-02-hd",
 	"speech-02-turbo",
